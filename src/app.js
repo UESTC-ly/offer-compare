@@ -6,9 +6,9 @@ import {
 import {
   CITY_PRESETS,
   OFFER_COLORS,
-  SCENARIO_PRESETS,
   SCHEDULE_PRESETS,
   createDefaultOffer,
+  createInitialOffers,
 } from './presets.js';
 import {
   renderCompStackChart,
@@ -16,21 +16,15 @@ import {
   renderRadarChart,
 } from './charts.js';
 
-const STORAGE_KEY = 'offer-compare-state-v1';
-
-function cloneOffers(offers) {
-  return offers.map((o) => ({ ...o }));
-}
+const STORAGE_KEY = 'offer-compare-state-v2';
 
 function createInitialState() {
-  const defaultScenario = SCENARIO_PRESETS.default;
   return {
-    scenarioKey: defaultScenario.key,
     weightPresetKey: 'balanced',
     weights: { ...WEIGHT_PRESETS.balanced.weights },
     equityTaxMode: 'separate',
     useLivingCost: false,
-    offers: cloneOffers(defaultScenario.offers),
+    offers: createInitialOffers(),
   };
 }
 
@@ -45,7 +39,6 @@ function loadState() {
     const base = createInitialState();
     return {
       ...base,
-      scenarioKey: parsed.scenarioKey || 'custom',
       weightPresetKey: parsed.weightPresetKey || 'custom',
       weights: { ...base.weights, ...(parsed.weights || {}) },
       equityTaxMode: parsed.equityTaxMode === 'combined' ? 'combined' : 'separate',
@@ -98,6 +91,21 @@ function formatMoney(val) {
   return `¥${Math.round(val).toLocaleString('zh-CN')}`;
 }
 
+function formatDecimal2(val) {
+  return Number(val || 0).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatNegDecimal2(val) {
+  return `-${formatDecimal2(Math.abs(val || 0))}`;
+}
+
+function formatPosDecimal2(val) {
+  return `+${formatDecimal2(Math.abs(val || 0))}`;
+}
+
 function nextOfferName() {
   const existing = new Set(state.offers.map((o) => o.name));
   let idx = state.offers.length + 1;
@@ -106,28 +114,67 @@ function nextOfferName() {
 }
 
 function renderToolbar() {
-  const scenarioSelect = document.getElementById('scenarioSelect');
-  if (scenarioSelect) {
-    const optionsHtml = Object.values(SCENARIO_PRESETS)
-      .map(
-        (sc) =>
-          `<option value="${sc.key}" ${state.scenarioKey === sc.key ? 'selected' : ''}>${escapeHtml(sc.label)}</option>`
-      )
-      .join('');
-    const customOpt =
-      state.scenarioKey === 'custom' ? '<option value="custom" selected>自定义方案</option>' : '';
-    scenarioSelect.innerHTML = `${optionsHtml}${customOpt}`;
-  }
-
   const equitySelect = document.getElementById('equityTaxModeSelect');
   if (equitySelect) {
     equitySelect.value = state.equityTaxMode;
   }
-
   const livingToggle = document.getElementById('useLivingCostToggle');
   if (livingToggle) {
     livingToggle.checked = state.useLivingCost;
   }
+}
+
+function renderQuickVerdictBar(evaluation) {
+  const bar = document.getElementById('quickVerdictBar');
+  if (!bar) return;
+
+  const winner = evaluation.winner;
+  const runnerUp = evaluation.runnerUp;
+  if (!winner) {
+    bar.innerHTML = '<span>请至少保留一份 Offer 进行对比。</span>';
+    return;
+  }
+
+  if (!runnerUp) {
+    bar.innerHTML = `
+      <div class="quick-verdict-main">
+        <span class="badge">单份基线</span>
+        <strong>${escapeHtml(winner.offer.name)}</strong>
+      </div>
+      <div class="quick-verdict-metrics">
+        <span>税后年收入(含公积金)：<strong class="tabular">${formatDecimal2(winner.financials.annualNetTotal)}</strong></span>
+        <span>含通勤时薪：<strong class="tabular">¥${winner.financials.hourlyRateWithCommute.toFixed(1)}/h</strong></span>
+      </div>
+    `;
+    return;
+  }
+
+  const netDiff = winner.financials.annualNetTotal - runnerUp.financials.annualNetTotal;
+  const allNetEqual = evaluation.offers.every(
+    (i) => Math.abs(i.financials.annualNetTotal - winner.financials.annualNetTotal) < 0.01
+  );
+
+  if (allNetEqual && evaluation.scoreGap < 0.1) {
+    bar.innerHTML = `
+      <div class="quick-verdict-main">
+        <span class="badge tier-close">基准一致</span>
+        <span>当前各 Offer 收益与评分一致（税后年收入均 <strong class="tabular">¥${formatDecimal2(winner.financials.annualNetTotal)}</strong>），直接在下方卡片修改任意数值即可实时对比差距</span>
+      </div>
+    `;
+    return;
+  }
+
+  const netSign = netDiff >= 0 ? '+' : '-';
+  bar.innerHTML = `
+    <div class="quick-verdict-main">
+      <span class="badge ${evaluation.confidenceTier === '明确推荐' ? 'tier-strong' : evaluation.confidenceTier === '综合略优' ? 'tier-slight' : 'tier-close'}">${escapeHtml(evaluation.confidenceTier)}</span>
+      <span>当前推荐：<strong>${escapeHtml(winner.offer.name)}</strong>（<span class="tabular">${winner.totalScore.toFixed(1)}</span> 分 vs ${escapeHtml(runnerUp.offer.name)} <span class="tabular">${runnerUp.totalScore.toFixed(1)}</span> 分）</span>
+    </div>
+    <div class="quick-verdict-metrics">
+      <span>税后年收入差：<strong class="tabular">${netSign}¥${formatDecimal2(Math.abs(netDiff))}</strong></span>
+      <span>含通勤时薪：<strong class="tabular">¥${winner.financials.hourlyRateWithCommute.toFixed(1)}/h</strong> vs ¥${runnerUp.financials.hourlyRateWithCommute.toFixed(1)}/h</span>
+    </div>
+  `;
 }
 
 function renderWeightControls(evaluation) {
@@ -172,23 +219,21 @@ function updateWeightPercentagesOnly(evaluation) {
   }
 }
 
-function renderNumberField(offerId, field, label, value, unit, step = '1') {
+function renderInlineField(offerId, field, label, value, unit, step = '1') {
   const inputId = `field-${offerId}-${field}`;
   return `
-    <div class="field">
+    <div class="inline-field-row">
       <label for="${inputId}">${escapeHtml(label)}</label>
-      <div class="input-unit">
-        <input
-          id="${inputId}"
-          type="number"
-          min="0"
-          step="${step}"
-          value="${value}"
-          data-offer-id="${offerId}"
-          data-field="${field}"
-        />
-        <span class="unit">${escapeHtml(unit)}</span>
-      </div>
+      <input
+        id="${inputId}"
+        type="number"
+        min="0"
+        step="${step}"
+        value="${value}"
+        data-offer-id="${offerId}"
+        data-field="${field}"
+      />
+      <span class="inline-unit">${escapeHtml(unit)}</span>
     </div>
   `;
 }
@@ -215,28 +260,89 @@ function renderSliderField(offerId, field, label, value) {
   `;
 }
 
-function buildSummaryMarkup(item) {
+function ledgerRow(label, valueText, rowClass = '') {
+  return `
+    <div class="ledger-row ${rowClass}">
+      <span class="ledger-label">${escapeHtml(label)}</span>
+      <span class="ledger-val tabular">${escapeHtml(valueText)}</span>
+    </div>
+  `;
+}
+
+function buildAnnualLedgerMarkup(item, evaluation) {
+  const f = item.financials;
+  const o = item.offer;
+  const items = evaluation.offers || [];
+
+  let diffBadge = '';
+  if (items.length > 1) {
+    const others = items.filter((other) => other.offer.id !== o.id);
+    const maxOtherNet = Math.max(...others.map((other) => other.financials.annualNetTotal));
+    const minOtherNet = Math.min(...others.map((other) => other.financials.annualNetTotal));
+    const bestOverall = Math.max(...items.map((x) => x.financials.annualNetTotal));
+
+    if (Math.abs(f.annualNetTotal - bestOverall) < 0.01 && f.annualNetTotal - minOtherNet >= 1) {
+      const lead = f.annualNetTotal - maxOtherNet;
+      if (lead >= 1) {
+        diffBadge = `<span class="ledger-diff-pill is-up tabular">领先 +¥${formatMoney(lead).slice(1)}</span>`;
+      } else {
+        diffBadge = `<span class="ledger-diff-pill is-up">并列最高</span>`;
+      }
+    } else if (bestOverall - f.annualNetTotal >= 1) {
+      diffBadge = `<span class="ledger-diff-pill is-down tabular">差最高 -¥${formatMoney(bestOverall - f.annualNetTotal).slice(1)}</span>`;
+    } else {
+      diffBadge = `<span class="ledger-diff-pill is-even">持平</span>`;
+    }
+  }
+
+  return `
+    <div class="ledger-head">
+      <h3 class="ledger-title">计算结果（年度）</h3>
+      ${diffBadge}
+    </div>
+    <div class="ledger-rows">
+      ${ledgerRow('月薪 × 12', formatDecimal2(f.annualBaseSalary))}
+      ${ledgerRow('年终奖(单独计税)', formatDecimal2(o.bonusSeparate))}
+      ${ledgerRow('年终奖(并入工资)', formatDecimal2(o.bonusCombined))}
+      ${ledgerRow('期权回购(年)', formatDecimal2(o.equityBuyback))}
+      ${ledgerRow('签字费', formatDecimal2(o.signOnBonus))}
+      ${f.annualAllowance > 0 ? ledgerRow('月度补贴 × 12', formatDecimal2(f.annualAllowance)) : ''}
+      ${ledgerRow('公积金(公司/年)', formatDecimal2(f.annualCompanyHousing))}
+      ${ledgerRow('税前总收入', formatDecimal2(f.grossTotalPackage), 'is-accent-red')}
+
+      ${ledgerRow('养老保险(个人/年)', formatNegDecimal2(f.annualPension), 'is-section-break')}
+      ${ledgerRow('医疗保险(个人/年)', formatNegDecimal2(f.annualMedical))}
+      ${ledgerRow('生育保险(个人/年)', formatNegDecimal2(f.annualMaternity))}
+      ${ledgerRow('失业保险(个人/年)', formatNegDecimal2(f.annualUnemployment))}
+      ${ledgerRow('公积金(个人/年)', formatNegDecimal2(f.annualPersonalHousing))}
+      ${ledgerRow('综合所得应纳税额', formatDecimal2(f.taxableComprehensiveIncome))}
+      ${ledgerRow('工资个税', formatNegDecimal2(f.comprehensiveTax))}
+      ${ledgerRow('年终奖个税(单独)', formatNegDecimal2(f.separateBonusTax))}
+      ${f.equityTax > 0 ? ledgerRow('期权个税(单独)', formatNegDecimal2(f.equityTax)) : ''}
+      ${ledgerRow('个税合计', formatNegDecimal2(f.totalTax), 'is-accent-red')}
+      ${ledgerRow('公积金到账(个人+公司)', formatPosDecimal2(f.annualBilateralHousing), 'is-accent-green')}
+    </div>
+    <div class="ledger-total-bar">
+      <span class="ledger-total-label">税后年收入(含公积金)</span>
+      <span class="ledger-total-val tabular">${formatDecimal2(f.annualNetTotal)}</span>
+    </div>
+  `;
+}
+
+function buildExtraKpiMarkup(item) {
   const f = item.financials;
   return `
-    <div class="summary-kpi">
-      <div class="summary-kpi-label">年度综合净收益</div>
-      <div class="summary-kpi-val is-primary tabular">${formatMoney(f.annualNetTotal)}</div>
-      <div class="summary-kpi-sub tabular">常态 ${formatMoney(f.steadyStateNetTotal)}</div>
+    <div class="extra-kpi">
+      <div class="extra-kpi-label">税后现金到手</div>
+      <div class="extra-kpi-val tabular">${formatMoney(f.annualAfterTaxCash)}</div>
     </div>
-    <div class="summary-kpi">
-      <div class="summary-kpi-label">年度税后现金到手</div>
-      <div class="summary-kpi-val tabular">${formatMoney(f.annualAfterTaxCash)}</div>
-      <div class="summary-kpi-sub tabular">双边公积金 ${formatMoney(f.annualBilateralHousing)}</div>
+    <div class="extra-kpi">
+      <div class="extra-kpi-label">含通勤真实时薪</div>
+      <div class="extra-kpi-val tabular">¥${f.hourlyRateWithCommute.toFixed(1)}/h</div>
     </div>
-    <div class="summary-kpi">
-      <div class="summary-kpi-label">全年个税 / 社保</div>
-      <div class="summary-kpi-val tabular">${formatMoney(f.totalTax)}</div>
-      <div class="summary-kpi-sub tabular">个人社保 ${formatMoney(f.annualPersonalSocial)}</div>
-    </div>
-    <div class="summary-kpi">
-      <div class="summary-kpi-label">含通勤真实时薪</div>
-      <div class="summary-kpi-val tabular">¥${f.hourlyRateWithCommute.toFixed(1)}/h</div>
-      <div class="summary-kpi-sub tabular">综合评分 ${item.totalScore.toFixed(1)}</div>
+    <div class="extra-kpi">
+      <div class="extra-kpi-label">综合决策评分</div>
+      <div class="extra-kpi-val tabular">${item.totalScore.toFixed(1)} 分（#${item.rank}）</div>
     </div>
   `;
 }
@@ -296,73 +402,86 @@ function renderOfferCards(evaluation) {
             <button type="button" class="btn btn-xs btn-secondary" data-action="duplicate-offer" data-offer-id="${o.id}" title="复制此 Offer">复制</button>
             ${
               canDelete
-                ? `<button type="button" class="btn btn-xs btn-danger-ghost" data-action="delete-offer" data-offer-id="${o.id}" aria-label="删除 ${escapeHtml(o.name)}" title="删除 Offer">×</button>`
+                ? `<button type="button" class="btn-icon-close" data-action="delete-offer" data-offer-id="${o.id}" aria-label="删除 ${escapeHtml(o.name)}" title="删除 Offer">×</button>`
                 : ''
             }
           </div>
         </div>
 
-        <div class="card-summary-grid" data-card-summary="${o.id}">
-          ${buildSummaryMarkup(item)}
+        <section class="card-group">
+          <div class="card-group-head">
+            <h3 class="card-group-title">基本薪资</h3>
+            <div class="sub-panel-tools">
+              <button type="button" class="btn btn-xs btn-secondary" data-action="sync-bases" data-offer-id="${o.id}">基数同步月薪</button>
+              <select class="city-select" aria-label="填充城市五险一金参考基数" data-action="apply-city" data-offer-id="${o.id}">
+                <option value="">城市参考…</option>
+                ${cityOptions}
+              </select>
+            </div>
+          </div>
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'baseSalary', '基础月薪', o.baseSalary, '元/月', '500')}
+          </div>
+        </section>
+
+        <section class="card-group">
+          <div class="card-group-head">
+            <h3 class="card-group-title">公积金</h3>
+          </div>
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'housingBase', '缴纳基数', o.housingBase, '元', '500')}
+            ${renderInlineField(o.id, 'housingPersonalRate', '个人比例', o.housingPersonalRate, '%', '0.5')}
+            ${renderInlineField(o.id, 'housingCompanyRate', '公司比例', o.housingCompanyRate, '%', '0.5')}
+          </div>
+        </section>
+
+        <section class="card-group">
+          <div class="card-group-head">
+            <h3 class="card-group-title">社保</h3>
+          </div>
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'pensionBase', '养老保险基数', o.pensionBase, '元', '500')}
+            ${renderInlineField(o.id, 'pensionRate', '养老保险比例', o.pensionRate, '%', '0.5')}
+            ${renderInlineField(o.id, 'medicalBase', '医疗保险基数', o.medicalBase, '元', '500')}
+            ${renderInlineField(o.id, 'medicalRate', '医疗保险比例', o.medicalRate, '%', '0.5')}
+            ${renderInlineField(o.id, 'maternityBase', '生育保险基数', o.maternityBase, '元', '500')}
+            ${renderInlineField(o.id, 'maternityRate', '生育保险比例', o.maternityRate, '%', '0.5')}
+            ${renderInlineField(o.id, 'unemploymentBase', '失业保险基数', o.unemploymentBase, '元', '500')}
+            ${renderInlineField(o.id, 'unemploymentRate', '失业保险比例', o.unemploymentRate, '%', '0.1')}
+          </div>
+        </section>
+
+        <section class="card-group">
+          <div class="card-group-head">
+            <h3 class="card-group-title">年终奖 & 其他</h3>
+          </div>
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'bonusSeparate', '年终奖(单独计税)', o.bonusSeparate, '元/年', '1000')}
+            ${renderInlineField(o.id, 'bonusCombined', '年终奖(并入工资)', o.bonusCombined, '元/年', '1000')}
+            ${renderInlineField(o.id, 'equityBuyback', '期权回购(年)', o.equityBuyback, '元/年', '1000')}
+            ${renderInlineField(o.id, 'signOnBonus', '当年签字费', o.signOnBonus, '元', '1000')}
+          </div>
+        </section>
+
+        <!-- 对照截图中的核心年度计算结果账单 -->
+        <section class="annual-ledger" data-card-ledger="${o.id}">
+          ${buildAnnualLedgerMarkup(item, evaluation)}
+        </section>
+
+        <div class="extra-kpi-strip" data-card-extra-kpi="${o.id}">
+          ${buildExtraKpiMarkup(item)}
         </div>
 
         <div class="card-warnings" data-card-warnings="${o.id}">
           ${buildWarningsMarkup(item)}
         </div>
 
-        <section class="sub-panel">
-          <div class="sub-panel-head">
-            <h3 class="sub-panel-title">基本薪资 & 公积金</h3>
-            <div class="sub-panel-tools">
-              <button type="button" class="btn btn-xs btn-secondary" data-action="sync-bases" data-offer-id="${o.id}">基数同步月薪</button>
-              <select class="city-select" aria-label="填充城市五险一金参考基数" data-action="apply-city" data-offer-id="${o.id}">
-                <option value="">城市参考填充…</option>
-                ${cityOptions}
-              </select>
-            </div>
-          </div>
-          <div class="field-grid">
-            ${renderNumberField(o.id, 'baseSalary', '基础月薪', o.baseSalary, '元/月', '500')}
-            ${renderNumberField(o.id, 'housingBase', '缴纳基数', o.housingBase, '元', '500')}
-            ${renderNumberField(o.id, 'housingPersonalRate', '个人比例', o.housingPersonalRate, '%', '0.5')}
-            ${renderNumberField(o.id, 'housingCompanyRate', '公司比例', o.housingCompanyRate, '%', '0.5')}
-          </div>
-        </section>
-
-        <section class="sub-panel">
-          <div class="sub-panel-head">
-            <h3 class="sub-panel-title">社保（养老 / 医疗 / 生育 / 失业）</h3>
-          </div>
-          <div class="social-pair-grid">
-            ${renderNumberField(o.id, 'pensionBase', '养老保险基数', o.pensionBase, '元', '500')}
-            ${renderNumberField(o.id, 'pensionRate', '养老保险比例', o.pensionRate, '%', '0.5')}
-            ${renderNumberField(o.id, 'medicalBase', '医疗保险基数', o.medicalBase, '元', '500')}
-            ${renderNumberField(o.id, 'medicalRate', '医疗保险比例', o.medicalRate, '%', '0.5')}
-            ${renderNumberField(o.id, 'maternityBase', '生育保险基数', o.maternityBase, '元', '500')}
-            ${renderNumberField(o.id, 'maternityRate', '生育保险比例', o.maternityRate, '%', '0.5')}
-            ${renderNumberField(o.id, 'unemploymentBase', '失业保险基数', o.unemploymentBase, '元', '500')}
-            ${renderNumberField(o.id, 'unemploymentRate', '失业保险比例', o.unemploymentRate, '%', '0.1')}
-          </div>
-        </section>
-
-        <section class="sub-panel">
-          <div class="sub-panel-head">
-            <h3 class="sub-panel-title">年终奖 & 其他</h3>
-          </div>
-          <div class="field-grid">
-            ${renderNumberField(o.id, 'bonusSeparate', '年终奖(单独计税)', o.bonusSeparate, '元/年', '1000')}
-            ${renderNumberField(o.id, 'bonusCombined', '年终奖(并入工资)', o.bonusCombined, '元/年', '1000')}
-            ${renderNumberField(o.id, 'equityBuyback', '期权回购(年)', o.equityBuyback, '元/年', '1000')}
-            ${renderNumberField(o.id, 'signOnBonus', '当年签字费', o.signOnBonus, '元', '1000')}
-          </div>
-        </section>
-
         <details class="sub-panel">
           <summary>补充津贴、专项扣除与生活成本</summary>
-          <div class="field-grid field-grid-3">
-            ${renderNumberField(o.id, 'monthlyAllowance', '月度补贴(餐/房/交通)', o.monthlyAllowance, '元/月', '100')}
-            ${renderNumberField(o.id, 'specialDeduction', '专项附加扣除', o.specialDeduction, '元/月', '100')}
-            ${renderNumberField(o.id, 'monthlyLivingCost', '当地月均生活成本', o.monthlyLivingCost, '元/月', '500')}
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'monthlyAllowance', '月度补贴(餐/房/交通)', o.monthlyAllowance, '元/月', '100')}
+            ${renderInlineField(o.id, 'specialDeduction', '专项附加扣除', o.specialDeduction, '元/月', '100')}
+            ${renderInlineField(o.id, 'monthlyLivingCost', '当地月均生活成本', o.monthlyLivingCost, '元/月', '500')}
           </div>
         </details>
 
@@ -376,11 +495,11 @@ function renderOfferCards(evaluation) {
                 `<button type="button" class="schedule-pill" data-action="apply-schedule" data-offer-id="${o.id}" data-schedule-key="${sp.key}">${escapeHtml(sp.label)}</button>`
             ).join('')}
           </div>
-          <div class="field-grid">
-            ${renderNumberField(o.id, 'workDaysPerWeek', '每周工作天数', o.workDaysPerWeek, '天', '0.5')}
-            ${renderNumberField(o.id, 'dailyWorkHours', '日均工作时长', o.dailyWorkHours, '小时', '0.5')}
-            ${renderNumberField(o.id, 'commuteMinutesOneWay', '单程通勤时间', o.commuteMinutesOneWay, '分钟', '5')}
-            ${renderNumberField(o.id, 'annualLeaveDays', '年假天数', o.annualLeaveDays, '天/年', '1')}
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'workDaysPerWeek', '每周工作天数', o.workDaysPerWeek, '天', '0.5')}
+            ${renderInlineField(o.id, 'dailyWorkHours', '日均工作时长', o.dailyWorkHours, '小时', '0.5')}
+            ${renderInlineField(o.id, 'commuteMinutesOneWay', '单程通勤时间', o.commuteMinutesOneWay, '分钟', '5')}
+            ${renderInlineField(o.id, 'annualLeaveDays', '年假天数', o.annualLeaveDays, '天/年', '1')}
           </div>
           <div class="wlb-hint-bar" data-wlb-hint="${o.id}">
             ${buildWlbHintMarkup(item)}
@@ -513,18 +632,20 @@ function renderMatrixTable(evaluation) {
   const rowsConfig = [
     { group: '综合结果与收益' },
     { label: '综合决策评分', get: (i) => i.totalScore, fmt: (v) => `${v.toFixed(1)} 分`, best: 'max' },
-    { label: '年度税前现金总包', get: (i) => i.financials.grossAnnualCash, fmt: formatMoney, best: 'max' },
-    { label: '年度税后现金到手', get: (i) => i.financials.annualAfterTaxCash, fmt: formatMoney, best: 'max' },
-    { label: '双边年公积金（个人+公司）', get: (i) => i.financials.annualBilateralHousing, fmt: formatMoney, best: 'max' },
-    { label: '年度综合净收益（含双边公积金）', get: (i) => i.financials.annualNetTotal, fmt: formatMoney, best: 'max' },
-    { label: '次年常态综合净收益（剔除签字费）', get: (i) => i.financials.steadyStateNetTotal, fmt: formatMoney, best: 'max' },
-    { label: '扣除生活成本年净结余', get: (i) => i.financials.annualNetSavings, fmt: formatMoney, best: 'max' },
+    { label: '税前总收入（含公司公积金）', get: (i) => i.financials.grossTotalPackage, fmt: formatDecimal2, best: 'max' },
+    { label: '税后现金到手', get: (i) => i.financials.annualAfterTaxCash, fmt: formatDecimal2, best: 'max' },
+    { label: '公积金到账（个人+公司）', get: (i) => i.financials.annualBilateralHousing, fmt: formatDecimal2, best: 'max' },
+    { label: '税后年收入（含公积金）', get: (i) => i.financials.annualNetTotal, fmt: formatDecimal2, best: 'max' },
+    { label: '次年常态净收益（剔除签字费）', get: (i) => i.financials.steadyStateNetTotal, fmt: formatDecimal2, best: 'max' },
+    { label: '扣除生活成本年净结余', get: (i) => i.financials.annualNetSavings, fmt: formatDecimal2, best: 'max' },
     { group: '五险一金与个税明细' },
-    { label: '个人月度社保', get: (i) => i.financials.monthlyPersonalSocial, fmt: formatMoney, best: null },
-    { label: '个人年度社保', get: (i) => i.financials.annualPersonalSocial, fmt: formatMoney, best: null },
-    { label: '双边月度公积金', get: (i) => i.financials.monthlyBilateralHousing, fmt: formatMoney, best: 'max' },
-    { label: '综合所得应纳税所得额', get: (i) => i.financials.taxableComprehensiveIncome, fmt: formatMoney, best: null },
-    { label: '全年个税合计', get: (i) => i.financials.totalTax, fmt: formatMoney, best: 'min' },
+    { label: '养老保险(个人/年)', get: (i) => i.financials.annualPension, fmt: formatDecimal2, best: null },
+    { label: '医疗保险(个人/年)', get: (i) => i.financials.annualMedical, fmt: formatDecimal2, best: null },
+    { label: '生育保险(个人/年)', get: (i) => i.financials.annualMaternity, fmt: formatDecimal2, best: null },
+    { label: '失业保险(个人/年)', get: (i) => i.financials.annualUnemployment, fmt: formatDecimal2, best: null },
+    { label: '公积金(个人/年)', get: (i) => i.financials.annualPersonalHousing, fmt: formatDecimal2, best: null },
+    { label: '综合所得应纳税额', get: (i) => i.financials.taxableComprehensiveIncome, fmt: formatDecimal2, best: null },
+    { label: '个税合计', get: (i) => i.financials.totalTax, fmt: formatDecimal2, best: 'min' },
     { group: '工时与真实时薪' },
     { label: '年工作天数', get: (i) => i.financials.annualWorkDays, fmt: (v) => `${v.toFixed(1)} 天`, best: 'min' },
     { label: '每周总投入工时（含通勤）', get: (i) => i.financials.weeklyTotalHours, fmt: (v) => `${v.toFixed(1)} 小时`, best: 'min' },
@@ -578,15 +699,14 @@ function renderMatrixTable(evaluation) {
 /**
  * 局部更新计算产物（不重建 Offer 卡片输入 DOM，保证持续输入绝不丢失焦点）
  */
-function updateComputedOutputs(evaluation, targetOfferId = null) {
-  const targets = targetOfferId
-    ? evaluation.offers.filter((i) => i.offer.id === targetOfferId)
-    : evaluation.offers;
-
-  for (const item of targets) {
+function updateComputedOutputs(evaluation) {
+  for (const item of evaluation.offers) {
     const id = item.offer.id;
-    const summaryEl = document.querySelector(`[data-card-summary="${id}"]`);
-    if (summaryEl) summaryEl.innerHTML = buildSummaryMarkup(item);
+    const ledgerEl = document.querySelector(`[data-card-ledger="${id}"]`);
+    if (ledgerEl) ledgerEl.innerHTML = buildAnnualLedgerMarkup(item, evaluation);
+
+    const kpiEl = document.querySelector(`[data-card-extra-kpi="${id}"]`);
+    if (kpiEl) kpiEl.innerHTML = buildExtraKpiMarkup(item);
 
     const warnEl = document.querySelector(`[data-card-warnings="${id}"]`);
     if (warnEl) warnEl.innerHTML = buildWarningsMarkup(item);
@@ -596,6 +716,7 @@ function updateComputedOutputs(evaluation, targetOfferId = null) {
   }
 
   updateWeightPercentagesOnly(evaluation);
+  renderQuickVerdictBar(evaluation);
   renderVerdict(evaluation);
   renderCharts(evaluation);
   renderMatrixTable(evaluation);
@@ -612,6 +733,7 @@ function getEvaluation() {
 function fullRender() {
   const evaluation = getEvaluation();
   renderToolbar();
+  renderQuickVerdictBar(evaluation);
   renderWeightControls(evaluation);
   renderOfferCards(evaluation);
   renderVerdict(evaluation);
@@ -636,9 +758,13 @@ function buildMarkdownReport(evaluation) {
   const lines = [];
   lines.push('# Offer 综合对比决策报告');
   lines.push('');
-  lines.push(`- **当前首选推荐**：${evaluation.winner ? `${evaluation.winner.offer.name}（${evaluation.winner.totalScore.toFixed(1)} 分 · ${evaluation.confidenceTier}）` : '无'}`);
+  lines.push(
+    `- **当前首选推荐**：${evaluation.winner ? `${evaluation.winner.offer.name}（${evaluation.winner.totalScore.toFixed(1)} 分 · ${evaluation.confidenceTier}）` : '无'}`
+  );
   lines.push(`- **期权计税模式**：${state.equityTaxMode === 'separate' ? '单独计税' : '并入综合所得'}`);
-  lines.push(`- **生活成本开关**：${state.useLivingCost ? '按扣除生活成本净结余评分' : '按年度综合净收益评分'}`);
+  lines.push(
+    `- **生活成本开关**：${state.useLivingCost ? '按扣除生活成本净结余评分' : '按年度综合净收益评分'}`
+  );
   lines.push('');
   if (evaluation.winningReasons.length > 0) {
     lines.push('## 核心胜出理由');
@@ -657,12 +783,12 @@ function buildMarkdownReport(evaluation) {
   }
   lines.push('## 关键指标对比');
   lines.push('');
-  lines.push('| Offer | 综合评分 | 年度综合净收益 | 年度税后现金 | 全年个税 | 每周投入工时 | 含通勤真实时薪 |');
+  lines.push('| Offer | 综合评分 | 税后年收入(含公积金) | 税后现金到手 | 个税合计 | 每周投入工时 | 含通勤真实时薪 |');
   lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: |');
   for (const item of evaluation.ranked) {
     const f = item.financials;
     lines.push(
-      `| ${item.offer.name} | ${item.totalScore.toFixed(1)} | ${formatMoney(f.annualNetTotal)} | ${formatMoney(f.annualAfterTaxCash)} | ${formatMoney(f.totalTax)} | ${f.weeklyTotalHours.toFixed(1)}h | ¥${f.hourlyRateWithCommute.toFixed(1)}/h |`
+      `| ${item.offer.name} | ${item.totalScore.toFixed(1)} | ${formatDecimal2(f.annualNetTotal)} | ${formatDecimal2(f.annualAfterTaxCash)} | ${formatDecimal2(f.totalTax)} | ${f.weeklyTotalHours.toFixed(1)}h | ¥${f.hourlyRateWithCommute.toFixed(1)}/h |`
     );
   }
   lines.push('');
@@ -682,18 +808,6 @@ function downloadTextFile(filename, content, mimeType) {
 }
 
 function bindEvents() {
-  // 场景切换
-  document.getElementById('scenarioSelect')?.addEventListener('change', (e) => {
-    const key = e.target.value;
-    const preset = SCENARIO_PRESETS[key];
-    if (!preset) return;
-    state.scenarioKey = key;
-    state.offers = cloneOffers(preset.offers);
-    saveState();
-    fullRender();
-    showToast(`已切换场景：${preset.label}`);
-  });
-
   // 期权计税模式
   document.getElementById('equityTaxModeSelect')?.addEventListener('change', (e) => {
     state.equityTaxMode = e.target.value === 'combined' ? 'combined' : 'separate';
@@ -712,7 +826,6 @@ function bindEvents() {
   document.getElementById('addOfferBtn')?.addEventListener('click', () => {
     const newOffer = createDefaultOffer({ name: nextOfferName() });
     state.offers.push(newOffer);
-    state.scenarioKey = 'custom';
     saveState();
     fullRender();
     showToast(`已添加 ${newOffer.name}`);
@@ -723,7 +836,7 @@ function bindEvents() {
     state = createInitialState();
     saveState();
     fullRender();
-    showToast('已重置为默认基准对比场景');
+    showToast('已重置为默认空白对比（Offer 1 / Offer 2）');
   });
 
   // 导出 Markdown
@@ -791,7 +904,7 @@ function bindEvents() {
     updateComputedOutputs(getEvaluation());
   });
 
-  // 权重滑块拖动（局部刷新，不重建 DOM）
+  // 权重滑块拖动
   document.getElementById('weightSlidersGrid')?.addEventListener('input', (e) => {
     const input = e.target.closest('[data-weight-key]');
     if (!input) return;
@@ -822,9 +935,8 @@ function bindEvents() {
       }
     }
 
-    state.scenarioKey = 'custom';
     saveState();
-    updateComputedOutputs(getEvaluation(), offerId);
+    updateComputedOutputs(getEvaluation());
   });
 
   // Offer 卡片内城市参考填充下拉框
@@ -855,10 +967,9 @@ function bindEvents() {
     }
 
     select.value = '';
-    state.scenarioKey = 'custom';
     saveState();
     syncOfferInputsInPlace(offer);
-    updateComputedOutputs(getEvaluation(), offerId);
+    updateComputedOutputs(getEvaluation());
     showToast(`已应用${city.label}（${city.note}）`);
   });
 
@@ -877,10 +988,9 @@ function bindEvents() {
       offer.medicalBase = salary;
       offer.maternityBase = salary;
       offer.unemploymentBase = salary;
-      state.scenarioKey = 'custom';
       saveState();
       syncOfferInputsInPlace(offer);
-      updateComputedOutputs(getEvaluation(), offerId);
+      updateComputedOutputs(getEvaluation());
       showToast(`${offer.name} 五险一金基数已同步为 ¥${salary.toLocaleString('zh-CN')}`);
       return;
     }
@@ -891,10 +1001,9 @@ function bindEvents() {
       offer.workDaysPerWeek = preset.workDaysPerWeek;
       offer.dailyWorkHours = preset.dailyWorkHours;
       offer.wlbSubjective = preset.wlbSubjective;
-      state.scenarioKey = 'custom';
       saveState();
       syncOfferInputsInPlace(offer);
-      updateComputedOutputs(getEvaluation(), offerId);
+      updateComputedOutputs(getEvaluation());
       return;
     }
 
@@ -903,10 +1012,9 @@ function bindEvents() {
       const targetItem = evaluation.offers.find((i) => i.offer.id === offerId);
       if (!targetItem) return;
       offer.wlbSubjective = Math.min(10, Math.max(1, Math.round(targetItem.financials.objectiveWlb)));
-      state.scenarioKey = 'custom';
       saveState();
       syncOfferInputsInPlace(offer);
-      updateComputedOutputs(getEvaluation(), offerId);
+      updateComputedOutputs(getEvaluation());
       showToast(`已采纳客观 WLB 参考分：${offer.wlbSubjective} / 10`);
       return;
     }
@@ -919,7 +1027,6 @@ function bindEvents() {
       });
       const idx = state.offers.findIndex((o) => o.id === offerId);
       state.offers.splice(idx + 1, 0, copy);
-      state.scenarioKey = 'custom';
       saveState();
       fullRender();
       showToast(`已复制 ${offer.name}`);
@@ -929,7 +1036,6 @@ function bindEvents() {
     if (action === 'delete-offer') {
       if (state.offers.length <= 1) return;
       state.offers = state.offers.filter((o) => o.id !== offerId);
-      state.scenarioKey = 'custom';
       saveState();
       fullRender();
       showToast(`已删除 ${offer.name}`);

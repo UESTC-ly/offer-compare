@@ -7,7 +7,7 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23175CD3'/%3E%3Cpath d='M16 42h8V26h-8v16zm12 0h8V18h-8v24zm12 0h8V32h-8v10z' fill='%23ffffff'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Cpath d='M16 42h8V26h-8v16zm12 0h8V18h-8v24zm12 0h8V32h-8v10z' fill='%23ffffff'/%3E%3C/svg%3E"
   />
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
@@ -18,16 +18,11 @@
         <div class="brand-mark" aria-hidden="true">OC</div>
         <div>
           <h1 class="brand-title">Offer 综合对比与决策参考</h1>
-          <p class="brand-subtitle">中国五险一金与个税精准测算 · 真实时薪 · 六维权重决策</p>
+          <p class="brand-subtitle">五险一金与个税明细并排对比 · 真实时薪 · 六维权重决策</p>
         </div>
       </div>
 
       <div class="toolbar-actions">
-        <label class="inline-control">
-          <span>场景预设</span>
-          <select id="scenarioSelect" aria-label="选择对比场景预设"></select>
-        </label>
-
         <label class="inline-control">
           <span>期权计税</span>
           <select id="equityTaxModeSelect" aria-label="期权回购计税模式">
@@ -56,7 +51,21 @@
   </header>
 
   <main class="container main-content">
-    <!-- 决策结论与偏好反转分析 -->
+    <!-- 顶部即时对比条 -->
+    <section id="quickVerdictBar" class="quick-verdict-bar" aria-live="polite"></section>
+
+    <!-- Offer 并排对比区（首屏核心） -->
+    <section class="offers-section" aria-labelledby="offersHeading">
+      <div class="section-head compact-head">
+        <div>
+          <h2 id="offersHeading">Offer 薪资与收益并排对比</h2>
+          <p class="section-desc">直接修改任意数值，下方「计算结果（年度）」与对比差额实时同步刷新</p>
+        </div>
+      </div>
+      <div id="offerCardsGrid" class="offer-cards-grid"></div>
+    </section>
+
+    <!-- 综合决策推荐与偏好反转分析 -->
     <section class="panel verdict-panel" aria-labelledby="verdictHeading">
       <div class="section-head">
         <div>
@@ -78,17 +87,6 @@
         <div id="weightPresetButtons" class="preset-pills" role="group" aria-label="权重预设"></div>
       </div>
       <div id="weightSlidersGrid" class="weight-sliders-grid"></div>
-    </section>
-
-    <!-- Offer 输入卡片区 -->
-    <section class="offers-section" aria-labelledby="offersHeading">
-      <div class="section-head">
-        <div>
-          <h2 id="offersHeading">Offer 参数配置</h2>
-          <p class="section-desc">实时测算五险一金、个税盲区、常态年收入与含通勤真实时薪（数据自动保存在本地浏览器）</p>
-        </div>
-      </div>
-      <div id="offerCardsGrid" class="offer-cards-grid"></div>
     </section>
 
     <!-- 可视化分析图表 -->

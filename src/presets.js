@@ -1,9 +1,9 @@
 /**
- * 图中基准模板、城市社保公积金参考基数、作息模板与 4 组默认场景预设
+ * 基准模板、城市社保公积金参考基数与作息模板
  */
 
 export const OFFER_COLORS = [
-  '#175CD3', // 钴蓝
+  '#2563EB', // 皇家蓝
   '#0E9F6E', // 翡翠绿
   '#D97706', // 琥珀橙
   '#7C3AED', // 紫罗兰
@@ -57,6 +57,16 @@ export function createDefaultOffer(overrides = {}) {
     cityFit: 8,
     ...overrides,
   };
+}
+
+/**
+ * 默认并排对比的 2 份干净基线 Offer（Offer 1 / Offer 2）
+ */
+export function createInitialOffers() {
+  return [
+    createDefaultOffer({ id: 'offer-1', name: 'Offer 1' }),
+    createDefaultOffer({ id: 'offer-2', name: 'Offer 2' }),
+  ];
 }
 
 /** 城市五险一金参考上下限（方便快捷填充，可按实际继续微调） */
@@ -146,160 +156,3 @@ export const SCHEDULE_PRESETS = [
   { key: 'bigsmall', label: '大小周 (5.5天×10h)', workDaysPerWeek: 5.5, dailyWorkHours: 10, wlbSubjective: 4 },
   { key: '996', label: '996 (6天×11h)', workDaysPerWeek: 6, dailyWorkHours: 11, wlbSubjective: 2 },
 ];
-
-/** 4 组默认场景预设 */
-export const SCENARIO_PRESETS = {
-  default: {
-    key: 'default',
-    label: '基准稳健 vs 大厂高薪（默认演示）',
-    offers: [
-      createDefaultOffer({
-        id: 'offer-1',
-        name: 'Offer 1',
-        wlbSubjective: 9,
-      }),
-      createDefaultOffer({
-        id: 'offer-2',
-        name: 'Offer 2（大厂高薪岗）',
-        baseSalary: 26000,
-        housingBase: 26000,
-        pensionBase: 26000,
-        medicalBase: 26000,
-        maternityBase: 26000,
-        unemploymentBase: 26000,
-        bonusSeparate: 52000,
-        equityBuyback: 20000,
-        signOnBonus: 20000,
-        workDaysPerWeek: 5.5,
-        dailyWorkHours: 10.5,
-        commuteMinutesOneWay: 45,
-        annualLeaveDays: 7,
-        wlbSubjective: 4,
-        growthTech: 9,
-        growthBrand: 9,
-        growthPromotion: 8,
-        stability: 6,
-        teamCulture: 7,
-        cityFit: 7,
-      }),
-    ],
-  },
-  tier1VsNewTier1: {
-    key: 'tier1VsNewTier1',
-    label: '一线大厂 vs 新一线高性价比',
-    offers: [
-      createDefaultOffer({
-        id: 'offer-t1',
-        name: '北京一线大厂',
-        baseSalary: 32000,
-        housingBase: 32000,
-        pensionBase: 32000,
-        medicalBase: 32000,
-        maternityBase: 32000,
-        unemploymentBase: 32000,
-        bonusSeparate: 64000,
-        monthlyAllowance: 1200,
-        monthlyLivingCost: 9500,
-        workDaysPerWeek: 5.5,
-        dailyWorkHours: 10,
-        commuteMinutesOneWay: 50,
-        annualLeaveDays: 7,
-        wlbSubjective: 4,
-        growthTech: 9,
-        growthBrand: 9,
-        growthPromotion: 8,
-        stability: 6,
-        teamCulture: 7,
-        cityFit: 6,
-      }),
-      createDefaultOffer({
-        id: 'offer-nt1',
-        name: '成都研发中心',
-        baseSalary: 23000,
-        housingBase: 23000,
-        pensionBase: 22555,
-        medicalBase: 22555,
-        maternityBase: 22555,
-        unemploymentBase: 22555,
-        unemploymentRate: 0.4,
-        bonusSeparate: 36000,
-        monthlyAllowance: 600,
-        monthlyLivingCost: 4500,
-        workDaysPerWeek: 5,
-        dailyWorkHours: 8.5,
-        commuteMinutesOneWay: 25,
-        annualLeaveDays: 12,
-        wlbSubjective: 8,
-        growthTech: 7,
-        growthBrand: 7,
-        growthPromotion: 7,
-        stability: 8,
-        teamCulture: 8,
-        cityFit: 9,
-      }),
-    ],
-  },
-  foreignVsUnicorn: {
-    key: 'foreignVsUnicorn',
-    label: '稳健外企/国企 vs 高期权独角兽',
-    offers: [
-      createDefaultOffer({
-        id: 'offer-stable',
-        name: '稳健外企/国企',
-        baseSalary: 22000,
-        housingBase: 22000,
-        pensionBase: 22000,
-        medicalBase: 22000,
-        maternityBase: 22000,
-        unemploymentBase: 22000,
-        bonusSeparate: 36000,
-        monthlyAllowance: 800,
-        workDaysPerWeek: 5,
-        dailyWorkHours: 8,
-        commuteMinutesOneWay: 30,
-        annualLeaveDays: 15,
-        wlbSubjective: 9,
-        growthTech: 6,
-        growthBrand: 7,
-        growthPromotion: 5,
-        stability: 9,
-        teamCulture: 9,
-        cityFit: 8,
-      }),
-      createDefaultOffer({
-        id: 'offer-unicorn',
-        name: 'AI 独角兽核心岗',
-        baseSalary: 26000,
-        housingBase: 15000,
-        housingPersonalRate: 7,
-        housingCompanyRate: 7,
-        pensionBase: 15000,
-        medicalBase: 15000,
-        maternityBase: 15000,
-        unemploymentBase: 15000,
-        bonusSeparate: 30000,
-        equityBuyback: 100000,
-        signOnBonus: 30000,
-        workDaysPerWeek: 6,
-        dailyWorkHours: 10.5,
-        commuteMinutesOneWay: 40,
-        annualLeaveDays: 5,
-        wlbSubjective: 3,
-        growthTech: 10,
-        growthBrand: 8,
-        growthPromotion: 9,
-        stability: 4,
-        teamCulture: 7,
-        cityFit: 7,
-      }),
-    ],
-  },
-  blank: {
-    key: 'blank',
-    label: '空白对比模板（全还原图中默认）',
-    offers: [
-      createDefaultOffer({ id: 'offer-blank-1', name: 'Offer 1' }),
-      createDefaultOffer({ id: 'offer-blank-2', name: 'Offer 2' }),
-    ],
-  },
-};

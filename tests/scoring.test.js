@@ -7,7 +7,7 @@ import {
   normalizeWeights,
   ratioToBest,
 } from '../src/scoring.js';
-import { SCENARIO_PRESETS, createDefaultOffer } from '../src/presets.js';
+import { createDefaultOffer, createInitialOffers } from '../src/presets.js';
 
 describe('六维评分、权重归一化与推荐反转测试', () => {
   it('normalizeWeights 保证比例和为 1 且展示百分比之和为 100', () => {
@@ -45,8 +45,51 @@ describe('六维评分、权重归一化与推荐反转测试', () => {
     assert.deepEqual(ratioToBest([0, 0]), [0, 0]);
   });
 
-  it('默认演示场景在均衡决策与 WLB 偏好间触发反转提示', () => {
-    const offers = SCENARIO_PRESETS.default.offers;
+  it('createInitialOffers 初始化两份相同的基准 Offer（Offer 1 / Offer 2）', () => {
+    const initial = createInitialOffers();
+    assert.equal(initial.length, 2);
+    assert.equal(initial[0].name, 'Offer 1');
+    assert.equal(initial[1].name, 'Offer 2');
+
+    const evalRes = evaluateOffers(initial);
+    assert.equal(evalRes.offers[0].financials.annualNetTotal, 233520);
+    assert.equal(evalRes.offers[1].financials.annualNetTotal, 233520);
+    assert.equal(evalRes.confidenceTier, '势均力敌');
+  });
+
+  it('稳健低强度 Offer 与高薪高强度 Offer 在均衡决策与 WLB 偏好间触发反转提示', () => {
+    const offers = [
+      createDefaultOffer({
+        id: 'offer-1',
+        name: 'Offer 1',
+        wlbSubjective: 9,
+      }),
+      createDefaultOffer({
+        id: 'offer-2',
+        name: 'Offer 2',
+        baseSalary: 26000,
+        housingBase: 26000,
+        pensionBase: 26000,
+        medicalBase: 26000,
+        maternityBase: 26000,
+        unemploymentBase: 26000,
+        bonusSeparate: 52000,
+        equityBuyback: 20000,
+        signOnBonus: 20000,
+        workDaysPerWeek: 5.5,
+        dailyWorkHours: 10.5,
+        commuteMinutesOneWay: 45,
+        annualLeaveDays: 7,
+        wlbSubjective: 4,
+        growthTech: 9,
+        growthBrand: 9,
+        growthPromotion: 8,
+        stability: 6,
+        teamCulture: 7,
+        cityFit: 7,
+      }),
+    ];
+
     const balancedEval = evaluateOffers(offers, {
       weights: WEIGHT_PRESETS.balanced.weights,
     });

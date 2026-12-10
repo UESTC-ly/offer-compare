@@ -23,6 +23,11 @@ describe('中国个税与五险一金核心计算', () => {
 
     assert.equal(fin.monthlyPersonalSocial, 2100);
     assert.equal(fin.annualPersonalSocial, 25200);
+    assert.equal(fin.annualPension, 19200);
+    assert.equal(fin.annualMedical, 4800);
+    assert.equal(fin.annualMaternity, 0);
+    assert.equal(fin.annualUnemployment, 1200);
+    assert.equal(fin.grossTotalPackage, 268800);
     assert.equal(fin.monthlyBilateralHousing, 4800);
     assert.equal(fin.annualBilateralHousing, 57600);
     assert.equal(fin.taxableComprehensiveIncome, 126000);

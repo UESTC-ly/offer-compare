@@ -197,6 +197,10 @@ export function calculateOfferFinancials(offer, options = {}) {
   const medicalMonthly = round2(medicalBase * (medicalRate / 100));
   const maternityMonthly = round2(maternityBase * (maternityRate / 100));
   const unemploymentMonthly = round2(unemploymentBase * (unemploymentRate / 100));
+  const annualPension = round2(pensionMonthly * 12);
+  const annualMedical = round2(medicalMonthly * 12);
+  const annualMaternity = round2(maternityMonthly * 12);
+  const annualUnemployment = round2(unemploymentMonthly * 12);
   const monthlyPersonalSocial = round2(
     pensionMonthly + medicalMonthly + maternityMonthly + unemploymentMonthly
   );
@@ -329,6 +333,10 @@ export function calculateOfferFinancials(offer, options = {}) {
   }
 
   return {
+    annualPension,
+    annualMedical,
+    annualMaternity,
+    annualUnemployment,
     monthlyPersonalSocial,
     annualPersonalSocial,
     monthlyPersonalHousing,
