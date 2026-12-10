@@ -749,6 +749,96 @@ input[type="number"],
   color: var(--ink);
 }
 
+.growth-hover-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.readout-year {
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.readout-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+
+.mini-yearly-details {
+  margin-top: 2px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+
+.mini-yearly-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mini-yearly-details summary::after {
+  content: "展开";
+  font-size: 11px;
+}
+
+.mini-yearly-details[open] summary::after {
+  content: "收起";
+}
+
+.mini-yearly-list {
+  margin-top: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.mini-yearly-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.mini-yearly-yr {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mini-yearly-val {
+  color: var(--ink);
+  text-align: right;
+}
+
+.mini-yearly-asset {
+  color: var(--primary);
+  font-weight: 700;
+  text-align: right;
+}
+
 .card-warnings {
   display: flex;
   flex-direction: column;
@@ -1245,6 +1335,30 @@ input[type="range"] {
 .svg-axis-caption {
   font-size: 11px;
   fill: var(--muted);
+}
+
+.svg-data-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.svg-hover-line {
+  stroke: #64748b;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.svg-hit-col {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+circle.is-active-dot {
+  stroke: #0f172a;
+  stroke-width: 2;
 }
 
 /* Comparison table */

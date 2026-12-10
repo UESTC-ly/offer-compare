@@ -68,6 +68,8 @@ function loadState() {
 
 let state = loadState();
 let toastTimer = null;
+let latestProjections = [];
+let pinnedChartYear = null;
 
 function saveState() {
   try {
@@ -390,7 +392,7 @@ function getOfferProjections(evaluation) {
   }));
 }
 
-function buildCardProjectionSummaryMarkup(projection) {
+function buildCardProjectionSummaryMarkup(projection, isDetailsOpen = false) {
   const years = projection.years;
   const finalAnnual = projection.finalYear.annualNetTotal;
   const finalAssets = state.useLivingCost
@@ -398,15 +400,36 @@ function buildCardProjectionSummaryMarkup(projection) {
     : projection.finalYear.cumulativeNetTotal;
   const assetLabel = state.useLivingCost ? `${years} 年扣消费净资产` : `${years} 年累计总资产`;
 
+  const yearlyRows = projection.timeline
+    .map((t) => {
+      const assetVal = state.useLivingCost ? t.cumulativeNetAssets : t.cumulativeNetTotal;
+      return `
+        <div class="mini-yearly-row">
+          <span class="mini-yearly-yr">第 ${t.year} 年</span>
+          <span class="mini-yearly-val tabular">年薪 ${formatMoney(t.annualNetTotal)}</span>
+          <span class="mini-yearly-asset tabular">累计 ${formatMoney(assetVal)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
   return `
-    <div class="projection-mini-kpi">
-      <div class="extra-kpi-label">第 ${years} 年税后年薪(含公积金)</div>
-      <div class="extra-kpi-val tabular">${formatMoney(finalAnnual)}</div>
+    <div class="projection-mini-kpis">
+      <div class="projection-mini-kpi">
+        <div class="extra-kpi-label">第 ${years} 年税后年薪(含公积金)</div>
+        <div class="extra-kpi-val tabular">${formatMoney(finalAnnual)}</div>
+      </div>
+      <div class="projection-mini-kpi">
+        <div class="extra-kpi-label">${escapeHtml(assetLabel)}</div>
+        <div class="extra-kpi-val tabular">${formatMoney(finalAssets)}</div>
+      </div>
     </div>
-    <div class="projection-mini-kpi">
-      <div class="extra-kpi-label">${escapeHtml(assetLabel)}</div>
-      <div class="extra-kpi-val tabular">${formatMoney(finalAssets)}</div>
-    </div>
+    <details class="mini-yearly-details" ${isDetailsOpen ? 'open' : ''}>
+      <summary>查看第 1–${years} 年逐年明细</summary>
+      <div class="mini-yearly-list">
+        ${yearlyRows}
+      </div>
+    </details>
   `;
 }
 
@@ -527,7 +550,7 @@ function renderOfferCards(evaluation) {
           <div class="inline-fields-list">
             ${renderInlineField(o.id, 'raiseRatePer3Years', '平均每3年调薪', o.raiseRatePer3Years, '%', '1')}
           </div>
-          <div class="projection-mini-kpis" data-card-projection="${o.id}">
+          <div data-card-projection="${o.id}">
             ${buildCardProjectionSummaryMarkup(projection)}
           </div>
         </section>
@@ -756,9 +779,66 @@ function renderMatrixTable(evaluation) {
   `;
 }
 
+function updateGrowthChartInteraction(year) {
+  const container = document.getElementById('growthChartContainer');
+  const readout = document.getElementById('growthHoverReadout');
+  if (!container || !readout) return;
+
+  const hoverLines = container.querySelectorAll('[data-hover-line]');
+  const allDots = container.querySelectorAll('[data-dot-year]');
+
+  if (!year || latestProjections.length === 0) {
+    for (const line of hoverLines) line.setAttribute('hidden', '');
+    for (const dot of allDots) {
+      dot.classList.remove('is-active-dot');
+      const baseR = dot.getAttribute('data-base-r') || '3.2';
+      dot.setAttribute('r', baseR);
+    }
+    const years = state.projectionYears;
+    readout.innerHTML = `将鼠标悬停或点击图表任意年份，查看对应年份的精确年薪与累计总资产（下方明细表同步列出第 1–${years} 年全部数值）`;
+    return;
+  }
+
+  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
+  const hitCol = container.querySelector(`[data-chart-year="${year}"]`);
+  const xPos = hitCol?.getAttribute('data-x');
+
+  if (xPos) {
+    for (const line of hoverLines) {
+      line.setAttribute('x1', xPos);
+      line.setAttribute('x2', xPos);
+      line.removeAttribute('hidden');
+    }
+  }
+
+  for (const dot of allDots) {
+    const isTarget = Number(dot.dataset.dotYear) === year;
+    dot.classList.toggle('is-active-dot', isTarget);
+    dot.setAttribute('r', isTarget ? '5.5' : dot.getAttribute('data-base-r') || '3.2');
+  }
+
+  const itemsHtml = latestProjections
+    .map((entry, idx) => {
+      const t = entry.projection.timeline[year - 1];
+      if (!t) return '';
+      const color = OFFER_COLORS[idx % OFFER_COLORS.length];
+      return `
+        <span class="readout-item">
+          <i class="legend-dot" style="background:${color}"></i>
+          <strong>${escapeHtml(entry.offer.name)}</strong>：年薪 <strong class="tabular">${formatMoney(t.annualNetTotal)}</strong> · 累计 <strong class="tabular">${formatMoney(t[assetKey])}</strong>
+        </span>
+      `;
+    })
+    .join('');
+
+  readout.innerHTML = `<span class="readout-year">第 ${year} 年</span>${itemsHtml}`;
+}
+
 function renderGrowthProjectionPanel(evaluation) {
   const projections = getOfferProjections(evaluation);
+  latestProjections = projections;
   const years = state.projectionYears;
+  if (pinnedChartYear && pinnedChartYear > years) pinnedChartYear = years;
   const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
   const assetLabel = state.useLivingCost ? '扣生活成本累计净资产' : '累计总资产（含双边公积金）';
 
@@ -772,7 +852,7 @@ function renderGrowthProjectionPanel(evaluation) {
     yearsInput.value = String(years);
   }
 
-  // 更新每张卡片内的小推演摘要与折合年化率
+  // 更新每张卡片内的小推演摘要与折合年化率（保留逐年明细展开状态）
   for (const entry of projections) {
     const id = entry.offer.id;
     const hintEl = document.querySelector(`[data-annualized-hint="${id}"]`);
@@ -781,7 +861,8 @@ function renderGrowthProjectionPanel(evaluation) {
     }
     const summaryEl = document.querySelector(`[data-card-projection="${id}"]`);
     if (summaryEl) {
-      summaryEl.innerHTML = buildCardProjectionSummaryMarkup(entry.projection);
+      const wasOpen = Boolean(summaryEl.querySelector('.mini-yearly-details')?.open);
+      summaryEl.innerHTML = buildCardProjectionSummaryMarkup(entry.projection, wasOpen);
     }
   }
 
@@ -827,14 +908,15 @@ function renderGrowthProjectionPanel(evaluation) {
     chartHost.innerHTML = renderGrowthProjectionChart(projections, {
       useLivingCost: state.useLivingCost,
     });
+    if (pinnedChartYear) {
+      updateGrowthChartInteraction(pinnedChartYear);
+    }
   }
 
-  // 渲染里程碑年份明细表
+  // 渲染第 1 至第 N 年全部逐年明细表
   const table = document.getElementById('growthMilestoneTable');
   if (table && projections.length > 0) {
-    const milestoneYears = [...new Set([1, 3, 5, 10, 15, 20, years].filter((y) => y <= years))].sort(
-      (a, b) => a - b
-    );
+    const allYears = Array.from({ length: years }, (_, idx) => idx + 1);
     const headCols = projections
       .map(
         (p) =>
@@ -842,7 +924,7 @@ function renderGrowthProjectionPanel(evaluation) {
       )
       .join('');
 
-    const rowsHtml = milestoneYears
+    const rowsHtml = allYears
       .map((yr) => {
         const entries = projections.map((p) => p.projection.timeline[yr - 1]);
         const maxAnnual = Math.max(...entries.map((e) => e.annualNetTotal));
@@ -869,7 +951,7 @@ function renderGrowthProjectionPanel(evaluation) {
     table.innerHTML = `
       <thead>
         <tr>
-          <th>里程碑年份</th>
+          <th>年份</th>
           ${headCols}
         </tr>
       </thead>
@@ -979,17 +1061,23 @@ function buildMarkdownReport(evaluation) {
   }
   lines.push('');
   const projections = getOfferProjections(evaluation);
-  lines.push(`## 未来 ${state.projectionYears} 年涨薪与累计总资产推演`);
+  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
+  lines.push(`## 未来 ${state.projectionYears} 年逐年年薪与累计总资产推演`);
   lines.push('');
-  lines.push(`| Offer | 每3年调薪 | 第 ${state.projectionYears} 年税后年薪 | ${state.projectionYears} 年累计总资产 |`);
-  lines.push('| --- | ---: | ---: | ---: |');
-  for (const entry of projections) {
-    const finalAsset = state.useLivingCost
-      ? entry.projection.finalYear.cumulativeNetAssets
-      : entry.projection.finalYear.cumulativeNetTotal;
-    lines.push(
-      `| ${entry.offer.name} | +${entry.projection.raiseRatePer3Years}% | ${formatMoney(entry.projection.finalYear.annualNetTotal)} | ${formatMoney(finalAsset)} |`
-    );
+  const headerOffers = projections
+    .map((p) => `${p.offer.name} 税后年薪 | ${p.offer.name} 累计资产`)
+    .join(' | ');
+  const alignCols = projections.map(() => '---: | ---:').join(' | ');
+  lines.push(`| 年份 | ${headerOffers} |`);
+  lines.push(`| --- | ${alignCols} |`);
+  for (let yr = 1; yr <= state.projectionYears; yr += 1) {
+    const cols = projections
+      .map((p) => {
+        const t = p.projection.timeline[yr - 1];
+        return `${formatMoney(t.annualNetTotal)} | ${formatMoney(t[assetKey])}`;
+      })
+      .join(' | ');
+    lines.push(`| 第 ${yr} 年 | ${cols} |`);
   }
   lines.push('');
   return lines.join('\n');
@@ -1101,6 +1189,28 @@ function bindEvents() {
     state.projectionYears = clampProjectionYears(val);
     saveState();
     updateComputedOutputs(getEvaluation());
+  });
+
+  // 多年趋势图表悬停 / 点击逐年读数联动
+  const growthChartHost = document.getElementById('growthChartContainer');
+  growthChartHost?.addEventListener('mousemove', (e) => {
+    const col = e.target.closest('[data-chart-year]');
+    if (!col) return;
+    const yr = Number(col.dataset.chartYear);
+    if (yr) updateGrowthChartInteraction(yr);
+  });
+
+  growthChartHost?.addEventListener('click', (e) => {
+    const col = e.target.closest('[data-chart-year]');
+    if (!col) return;
+    const yr = Number(col.dataset.chartYear);
+    if (!yr) return;
+    pinnedChartYear = pinnedChartYear === yr ? null : yr;
+    updateGrowthChartInteraction(pinnedChartYear ?? yr);
+  });
+
+  growthChartHost?.addEventListener('mouseleave', () => {
+    updateGrowthChartInteraction(pinnedChartYear);
   });
 
   // 权重预设点击

@@ -326,9 +326,9 @@ export function renderEfficiencyChart(evaluation) {
 }
 
 function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, ariaLabel }) {
-  const width = 460;
-  const height = 250;
-  const pad = { top: 26, right: 64, bottom: 34, left: 54 };
+  const width = 500;
+  const height = 272;
+  const pad = { top: 34, right: 68, bottom: 34, left: 52 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -336,7 +336,7 @@ function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, aria
   const minRaw = Math.min(...allVals, 0);
   const maxRaw = Math.max(...allVals, 10000);
   const yMin = minRaw < 0 ? Math.floor((minRaw / 10000) / 5) * 5 : 0;
-  const yMaxWan = Math.max(yMin + 10, Math.ceil((maxRaw / 10000) * 1.12));
+  const yMaxWan = Math.max(yMin + 10, Math.ceil((maxRaw / 10000) * 1.15));
 
   const mapX = (yr) => {
     if (years <= 1) return pad.left + plotW / 2;
@@ -358,19 +358,24 @@ function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, aria
     })
     .join('');
 
-  const xTickSet = new Set([1, years]);
-  if (years >= 4) xTickSet.add(Math.ceil(years / 2));
-  if (years >= 8) {
-    xTickSet.add(Math.round(years / 3));
-    xTickSet.add(Math.round((years * 2) / 3));
+  // years <= 12 时展示每一年 X 轴刻度，> 12 年时按合理间隔抽样并保留首尾
+  let xTickYears = [];
+  if (years <= 12) {
+    xTickYears = Array.from({ length: years }, (_, idx) => idx + 1);
+  } else {
+    const step = Math.ceil(years / 8);
+    const set = new Set([1, years]);
+    for (let y = 1; y <= years; y += step) set.add(y);
+    xTickYears = [...set].sort((a, b) => a - b);
   }
-  const xGrid = [...xTickSet]
-    .sort((a, b) => a - b)
+
+  const xGrid = xTickYears
     .map((yr) => {
       const gx = mapX(yr);
+      const tickLabel = years >= 8 ? `${yr}年` : `第${yr}年`;
       return `
         <line x1="${gx.toFixed(1)}" y1="${pad.top}" x2="${gx.toFixed(1)}" y2="${pad.top + plotH}" stroke="#eef2f7" stroke-width="1" />
-        <text x="${gx.toFixed(1)}" y="${pad.top + plotH + 16}" text-anchor="middle" class="svg-tick-label">第${yr}年</text>
+        <text x="${gx.toFixed(1)}" y="${pad.top + plotH + 16}" text-anchor="middle" class="svg-tick-label">${tickLabel}</text>
       `;
     })
     .join('');
@@ -389,34 +394,110 @@ function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, aria
     .sort((a, b) => a.y - b.y);
 
   for (let i = 1; i < endLabels.length; i += 1) {
-    if (endLabels[i].y - endLabels[i - 1].y < 13) {
-      endLabels[i].y = endLabels[i - 1].y + 13;
+    if (endLabels[i].y - endLabels[i - 1].y < 14) {
+      endLabels[i].y = endLabels[i - 1].y + 14;
     }
   }
 
+  // 每年的折线与逐年节点圆点
   const lines = seriesList
     .map((s) => {
       const pts = s.points.map((p) => `${mapX(p.year).toFixed(1)},${mapY(p.val).toFixed(1)}`).join(' ');
-      const first = s.points[0];
-      const last = s.points[s.points.length - 1];
+      const dots = s.points
+        .map((p) => {
+          const isLast = p.year === years;
+          const r = isLast ? '4.2' : '3.2';
+          return `
+            <circle
+              cx="${mapX(p.year).toFixed(1)}"
+              cy="${mapY(p.val).toFixed(1)}"
+              r="${r}"
+              fill="${s.color}"
+              stroke="#ffffff"
+              stroke-width="1.3"
+              data-dot-year="${p.year}"
+              data-base-r="${r}"
+            >
+              <title>${escapeXml(s.name)} 第${p.year}年: ¥${Math.round(p.val).toLocaleString('zh-CN')}</title>
+            </circle>
+          `;
+        })
+        .join('');
       return `
-        <polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
-        <circle cx="${mapX(first.year).toFixed(1)}" cy="${mapY(first.val).toFixed(1)}" r="3.4" fill="${s.color}" stroke="#ffffff" stroke-width="1.3">
-          <title>${escapeXml(s.name)} 第${first.year}年: ${formatValue(first.val)}</title>
-        </circle>
-        <circle cx="${mapX(last.year).toFixed(1)}" cy="${mapY(last.val).toFixed(1)}" r="4" fill="${s.color}" stroke="#ffffff" stroke-width="1.5">
-          <title>${escapeXml(s.name)} 第${last.year}年: ${formatValue(last.val)}</title>
-        </circle>
+        <polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" />
+        ${dots}
       `;
     })
     .join('');
 
+  // 逐年数值微标签（1..N-1 年展示紧凑万位数字，N 年展示右侧完整终点标签）
+  const labelStep = years <= 10 ? 1 : Math.ceil(years / 8);
+  const inlineDataLabels = [];
+  const formatCompactWan = (v) => {
+    const w = v / 10000;
+    return Math.abs(w) >= 100 ? w.toFixed(0) : w.toFixed(1);
+  };
+
+  for (let yr = 1; yr < years; yr += labelStep) {
+    const rankedAtYear = seriesList
+      .map((s) => {
+        const pt = s.points[yr - 1];
+        return {
+          color: s.color,
+          val: pt.val,
+          x: mapX(yr),
+          y: mapY(pt.val),
+        };
+      })
+      .sort((a, b) => a.y - b.y);
+
+    if (rankedAtYear.length === 1) {
+      const item = rankedAtYear[0];
+      inlineDataLabels.push(
+        `<text x="${item.x.toFixed(1)}" y="${Math.max(pad.top + 10, item.y - 8).toFixed(1)}" text-anchor="middle" class="svg-data-label" style="fill:${item.color}">${formatCompactWan(item.val)}</text>`
+      );
+    } else if (rankedAtYear.length >= 2) {
+      const topItem = rankedAtYear[0];
+      const bottomItem = rankedAtYear[rankedAtYear.length - 1];
+      const topY = Math.max(pad.top + 10, topItem.y - 8);
+      const bottomY = Math.min(pad.top + plotH - 4, bottomItem.y + 13);
+
+      inlineDataLabels.push(
+        `<text x="${topItem.x.toFixed(1)}" y="${topY.toFixed(1)}" text-anchor="middle" class="svg-data-label" style="fill:${topItem.color}">${formatCompactWan(topItem.val)}</text>`
+      );
+      if (Math.abs(bottomY - topY) >= 11) {
+        inlineDataLabels.push(
+          `<text x="${bottomItem.x.toFixed(1)}" y="${bottomY.toFixed(1)}" text-anchor="middle" class="svg-data-label" style="fill:${bottomItem.color}">${formatCompactWan(bottomItem.val)}</text>`
+        );
+      }
+      // 3 条及以上曲线时，若中间曲线与上下均有足够间距则标注
+      for (let m = 1; m < rankedAtYear.length - 1; m += 1) {
+        const mid = rankedAtYear[m];
+        if (mid.y - topY >= 16 && bottomY - mid.y >= 16) {
+          inlineDataLabels.push(
+            `<text x="${mid.x.toFixed(1)}" y="${(mid.y - 6).toFixed(1)}" text-anchor="middle" class="svg-data-label" style="fill:${mid.color}">${formatCompactWan(mid.val)}</text>`
+          );
+        }
+      }
+    }
+  }
+
   const labelTags = endLabels
     .map(
       (item) =>
-        `<text x="${(item.x + 6).toFixed(1)}" y="${(item.y + 3.5).toFixed(1)}" class="svg-point-label" style="fill:${item.color}">${escapeXml(formatValue(item.last.val))}</text>`
+        `<text x="${(item.x + 7).toFixed(1)}" y="${(item.y + 3.5).toFixed(1)}" class="svg-point-label" style="fill:${item.color}">${escapeXml(formatValue(item.last.val))}</text>`
     )
     .join('');
+
+  // 悬停/点击对齐热区列
+  const colWidth = years > 1 ? plotW / (years - 1) : plotW;
+  const hitCols = Array.from({ length: years }, (_, idx) => {
+    const yr = idx + 1;
+    const cx = mapX(yr);
+    const rx = Math.max(pad.left, cx - colWidth / 2);
+    const rw = Math.min(pad.left + plotW, cx + colWidth / 2) - rx;
+    return `<rect x="${rx.toFixed(1)}" y="${pad.top}" width="${Math.max(4, rw).toFixed(1)}" height="${plotH}" class="svg-hit-col" data-chart-year="${yr}" data-x="${cx.toFixed(1)}" />`;
+  }).join('');
 
   return `
     <div class="growth-chart-item">
@@ -426,15 +507,18 @@ function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, aria
         <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="#f8fafc" stroke="#e2e8f0" rx="4" />
         ${yGrid}
         ${xGrid}
+        <line class="svg-hover-line" data-hover-line hidden x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" />
         ${lines}
+        ${inlineDataLabels.join('')}
         ${labelTags}
+        <g class="svg-hit-layer">${hitCols}</g>
       </svg>
     </div>
   `;
 }
 
 /**
- * 4. 未来 N 年年薪与累计总资产走势双图（原生 SVG）
+ * 4. 未来 N 年年薪与累计总资产走势双图（原生 SVG，含逐年数值、悬停/点击联动读数）
  */
 export function renderGrowthProjectionChart(projections, options = {}) {
   if (!Array.isArray(projections) || projections.length === 0) {
@@ -466,7 +550,7 @@ export function renderGrowthProjectionChart(projections, options = {}) {
   const annualSvg = buildGrowthLineSvg({
     seriesList: annualSeries,
     years,
-    title: `未来 ${years} 年税后年收入(含公积金)走势`,
+    title: `未来 ${years} 年税后年收入(含公积金)走势（单位：万）`,
     yUnit: 'w',
     formatValue: formatWan2,
     ariaLabel: '未来多年税后年收入走势图',
@@ -475,7 +559,9 @@ export function renderGrowthProjectionChart(projections, options = {}) {
   const assetSvg = buildGrowthLineSvg({
     seriesList: assetSeries,
     years,
-    title: useLivingCost ? `未来 ${years} 年扣生活成本累计净资产` : `未来 ${years} 年累计总资产(含双边公积金)`,
+    title: useLivingCost
+      ? `未来 ${years} 年扣生活成本累计净资产（单位：万）`
+      : `未来 ${years} 年累计总资产(含双边公积金)（单位：万）`,
     yUnit: 'w',
     formatValue: formatWan2,
     ariaLabel: '未来多年累计总资产走势图',
@@ -493,6 +579,9 @@ export function renderGrowthProjectionChart(projections, options = {}) {
 
   return `
     <div class="svg-box">
+      <div class="growth-hover-readout" id="growthHoverReadout" data-default-prompt="1">
+        将鼠标悬停或点击图表任意年份，查看对应年份的精确年薪与累计总资产（下方明细表同步列出第 1–${years} 年全部数值）
+      </div>
       <div class="growth-charts-grid">
         ${annualSvg}
         ${assetSvg}
