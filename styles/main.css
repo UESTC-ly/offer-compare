@@ -443,6 +443,14 @@ input[type="number"],
   padding: 3px 6px;
   max-width: 100%;
   min-width: 0;
+  cursor: pointer;
+}
+
+.city-select.is-selected {
+  background: var(--primary-soft);
+  border-color: #93c5fd;
+  color: var(--primary-dark);
+  font-weight: 600;
 }
 
 /* Single-line aligned field rows matching the screenshot */
@@ -643,6 +651,102 @@ input[type="number"],
   font-weight: 700;
   color: var(--ink);
   margin-top: 1px;
+}
+
+/* Multi-year projection mini box inside Offer card */
+.projection-mini-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.projection-mini-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.annualized-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.projection-mini-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.projection-mini-kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-width: 0;
+}
+
+.projection-mini-kpi .extra-kpi-val {
+  color: var(--primary);
+}
+
+/* Growth projection panel */
+.horizon-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.horizon-input-wrap input {
+  width: 48px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+
+.growth-insight-banner {
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #1e3a8a;
+  margin-bottom: 14px;
+}
+
+.growth-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.growth-chart-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.growth-chart-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
 }
 
 .card-warnings {
@@ -1239,7 +1343,8 @@ input[type="range"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .charts-grid {
+  .charts-grid,
+  .growth-charts-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1265,7 +1370,8 @@ input[type="range"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .extra-kpi-strip {
+  .extra-kpi-strip,
+  .projection-mini-kpis {
     grid-template-columns: minmax(0, 1fr);
   }
 

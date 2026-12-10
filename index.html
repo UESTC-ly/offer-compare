@@ -65,6 +65,35 @@
       <div id="offerCardsGrid" class="offer-cards-grid"></div>
     </section>
 
+    <!-- 未来涨薪与累计总资产推演 -->
+    <section class="panel growth-panel" id="growthProjectionSection" aria-labelledby="growthHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="growthHeading">未来涨薪与累计总资产推演</h2>
+          <p class="section-desc">按各 Offer 的「平均每 3 年调薪比例」复利推演逐年个税、税后年薪与累计总资产（签字费仅计入第 1 年）</p>
+        </div>
+        <div class="horizon-controls">
+          <div id="horizonPills" class="preset-pills" role="group" aria-label="推演年限快捷选择">
+            <button type="button" class="preset-pill" data-horizon-years="3">3年</button>
+            <button type="button" class="preset-pill" data-horizon-years="5">5年</button>
+            <button type="button" class="preset-pill" data-horizon-years="10">10年</button>
+            <button type="button" class="preset-pill" data-horizon-years="15">15年</button>
+            <button type="button" class="preset-pill" data-horizon-years="20">20年</button>
+          </div>
+          <label class="inline-control horizon-input-wrap">
+            <span>推演</span>
+            <input type="number" id="projectionYearsInput" min="1" max="30" step="1" value="10" aria-label="自定义推演年数" />
+            <span>年</span>
+          </label>
+        </div>
+      </div>
+      <div id="growthInsightBanner" class="growth-insight-banner"></div>
+      <div id="growthChartContainer"></div>
+      <div class="table-wrap" style="margin-top: 14px;">
+        <table class="compare-table" id="growthMilestoneTable"></table>
+      </div>
+    </section>
+
     <!-- 综合决策推荐与偏好反转分析 -->
     <section class="panel verdict-panel" aria-labelledby="verdictHeading">
       <div class="section-head">

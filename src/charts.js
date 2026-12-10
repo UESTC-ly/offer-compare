@@ -324,3 +324,180 @@ export function renderEfficiencyChart(evaluation) {
     </div>
   `;
 }
+
+function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, ariaLabel }) {
+  const width = 460;
+  const height = 250;
+  const pad = { top: 26, right: 64, bottom: 34, left: 54 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const allVals = seriesList.flatMap((s) => s.points.map((p) => p.val));
+  const minRaw = Math.min(...allVals, 0);
+  const maxRaw = Math.max(...allVals, 10000);
+  const yMin = minRaw < 0 ? Math.floor((minRaw / 10000) / 5) * 5 : 0;
+  const yMaxWan = Math.max(yMin + 10, Math.ceil((maxRaw / 10000) * 1.12));
+
+  const mapX = (yr) => {
+    if (years <= 1) return pad.left + plotW / 2;
+    return pad.left + ((yr - 1) / (years - 1)) * plotW;
+  };
+  const mapY = (val) => {
+    const wan = val / 10000;
+    return pad.top + plotH - ((wan - yMin) / (yMaxWan - yMin || 1)) * plotH;
+  };
+
+  const yTicks = [yMin, yMin + (yMaxWan - yMin) * 0.5, yMaxWan].map((v) => Math.round(v));
+  const yGrid = yTicks
+    .map((tick) => {
+      const gy = mapY(tick * 10000);
+      return `
+        <line x1="${pad.left}" y1="${gy.toFixed(1)}" x2="${pad.left + plotW}" y2="${gy.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />
+        <text x="${pad.left - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end" class="svg-tick-label">${tick}${yUnit}</text>
+      `;
+    })
+    .join('');
+
+  const xTickSet = new Set([1, years]);
+  if (years >= 4) xTickSet.add(Math.ceil(years / 2));
+  if (years >= 8) {
+    xTickSet.add(Math.round(years / 3));
+    xTickSet.add(Math.round((years * 2) / 3));
+  }
+  const xGrid = [...xTickSet]
+    .sort((a, b) => a - b)
+    .map((yr) => {
+      const gx = mapX(yr);
+      return `
+        <line x1="${gx.toFixed(1)}" y1="${pad.top}" x2="${gx.toFixed(1)}" y2="${pad.top + plotH}" stroke="#eef2f7" stroke-width="1" />
+        <text x="${gx.toFixed(1)}" y="${pad.top + plotH + 16}" text-anchor="middle" class="svg-tick-label">第${yr}年</text>
+      `;
+    })
+    .join('');
+
+  // 对终点标签进行轻量防重叠错位
+  const endLabels = seriesList
+    .map((s) => {
+      const last = s.points[s.points.length - 1];
+      return {
+        ...s,
+        last,
+        x: mapX(last.year),
+        y: mapY(last.val),
+      };
+    })
+    .sort((a, b) => a.y - b.y);
+
+  for (let i = 1; i < endLabels.length; i += 1) {
+    if (endLabels[i].y - endLabels[i - 1].y < 13) {
+      endLabels[i].y = endLabels[i - 1].y + 13;
+    }
+  }
+
+  const lines = seriesList
+    .map((s) => {
+      const pts = s.points.map((p) => `${mapX(p.year).toFixed(1)},${mapY(p.val).toFixed(1)}`).join(' ');
+      const first = s.points[0];
+      const last = s.points[s.points.length - 1];
+      return `
+        <polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+        <circle cx="${mapX(first.year).toFixed(1)}" cy="${mapY(first.val).toFixed(1)}" r="3.4" fill="${s.color}" stroke="#ffffff" stroke-width="1.3">
+          <title>${escapeXml(s.name)} 第${first.year}年: ${formatValue(first.val)}</title>
+        </circle>
+        <circle cx="${mapX(last.year).toFixed(1)}" cy="${mapY(last.val).toFixed(1)}" r="4" fill="${s.color}" stroke="#ffffff" stroke-width="1.5">
+          <title>${escapeXml(s.name)} 第${last.year}年: ${formatValue(last.val)}</title>
+        </circle>
+      `;
+    })
+    .join('');
+
+  const labelTags = endLabels
+    .map(
+      (item) =>
+        `<text x="${(item.x + 6).toFixed(1)}" y="${(item.y + 3.5).toFixed(1)}" class="svg-point-label" style="fill:${item.color}">${escapeXml(formatValue(item.last.val))}</text>`
+    )
+    .join('');
+
+  return `
+    <div class="growth-chart-item">
+      <h4 class="growth-chart-title">${escapeXml(title)}</h4>
+      <svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${escapeXml(ariaLabel)}">
+        <title>${escapeXml(title)}</title>
+        <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="#f8fafc" stroke="#e2e8f0" rx="4" />
+        ${yGrid}
+        ${xGrid}
+        ${lines}
+        ${labelTags}
+      </svg>
+    </div>
+  `;
+}
+
+/**
+ * 4. 未来 N 年年薪与累计总资产走势双图（原生 SVG）
+ */
+export function renderGrowthProjectionChart(projections, options = {}) {
+  if (!Array.isArray(projections) || projections.length === 0) {
+    return '<div class="chart-empty">暂无推演数据</div>';
+  }
+
+  const useLivingCost = Boolean(options.useLivingCost);
+  const years = projections[0].projection.years;
+  const formatWan2 = (val) => `${(val / 10000).toFixed(1)}万`;
+
+  const annualSeries = projections.map((entry, idx) => ({
+    name: entry.offer.name,
+    color: getOfferColor(entry.colorIndex ?? idx),
+    points: entry.projection.timeline.map((t) => ({
+      year: t.year,
+      val: t.annualNetTotal,
+    })),
+  }));
+
+  const assetSeries = projections.map((entry, idx) => ({
+    name: entry.offer.name,
+    color: getOfferColor(entry.colorIndex ?? idx),
+    points: entry.projection.timeline.map((t) => ({
+      year: t.year,
+      val: useLivingCost ? t.cumulativeNetAssets : t.cumulativeNetTotal,
+    })),
+  }));
+
+  const annualSvg = buildGrowthLineSvg({
+    seriesList: annualSeries,
+    years,
+    title: `未来 ${years} 年税后年收入(含公积金)走势`,
+    yUnit: 'w',
+    formatValue: formatWan2,
+    ariaLabel: '未来多年税后年收入走势图',
+  });
+
+  const assetSvg = buildGrowthLineSvg({
+    seriesList: assetSeries,
+    years,
+    title: useLivingCost ? `未来 ${years} 年扣生活成本累计净资产` : `未来 ${years} 年累计总资产(含双边公积金)`,
+    yUnit: 'w',
+    formatValue: formatWan2,
+    ariaLabel: '未来多年累计总资产走势图',
+  });
+
+  const legend = projections
+    .map((entry, idx) => {
+      const color = getOfferColor(entry.colorIndex ?? idx);
+      const finalAsset = useLivingCost
+        ? entry.projection.finalYear.cumulativeNetAssets
+        : entry.projection.finalYear.cumulativeNetTotal;
+      return `<span class="legend-item"><i class="legend-dot" style="background:${color}"></i>${escapeXml(entry.offer.name)}（每3年+${entry.projection.raiseRatePer3Years}% · ${years}年累计 ${formatWan2(finalAsset)}）</span>`;
+    })
+    .join('');
+
+  return `
+    <div class="svg-box">
+      <div class="growth-charts-grid">
+        ${annualSvg}
+        ${assetSvg}
+      </div>
+      <div class="chart-legend">${legend}</div>
+    </div>
+  `;
+}

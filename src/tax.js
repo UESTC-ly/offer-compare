@@ -367,3 +367,72 @@ export function calculateOfferFinancials(offer, options = {}) {
     warnings,
   };
 }
+
+/**
+ * 基于「平均每3年调薪比例」推演未来 N 年的逐年税后年收入与累计总资产
+ * @param {object} offer
+ * @param {{ years?: number, equityTaxMode?: 'separate' | 'combined' }} options
+ */
+export function projectOfferGrowth(offer, options = {}) {
+  const rawYears = Math.round(Number(options.years));
+  const years = Number.isFinite(rawYears) ? Math.min(30, Math.max(1, rawYears)) : 10;
+  const equityTaxMode = options.equityTaxMode === 'combined' ? 'combined' : 'separate';
+
+  const raiseRatePer3Years = toNonNegative(offer.raiseRatePer3Years, 0);
+  const r = raiseRatePer3Years / 100;
+  const annualizedRaiseRate = round2((Math.pow(1 + r, 1 / 3) - 1) * 100);
+
+  const timeline = [];
+  let cumulativeNetTotal = 0;
+  let cumulativeAfterTaxCash = 0;
+  let cumulativeBilateralHousing = 0;
+  let cumulativeNetAssets = 0;
+
+  for (let year = 1; year <= years; year += 1) {
+    const multiplier = Math.pow(1 + r, (year - 1) / 3);
+    const yearOffer = {
+      ...offer,
+      baseSalary: toNonNegative(offer.baseSalary, 0) * multiplier,
+      housingBase: toNonNegative(offer.housingBase, 0) * multiplier,
+      pensionBase: toNonNegative(offer.pensionBase, 0) * multiplier,
+      medicalBase: toNonNegative(offer.medicalBase, 0) * multiplier,
+      maternityBase: toNonNegative(offer.maternityBase, 0) * multiplier,
+      unemploymentBase: toNonNegative(offer.unemploymentBase, 0) * multiplier,
+      bonusSeparate: toNonNegative(offer.bonusSeparate, 0) * multiplier,
+      bonusCombined: toNonNegative(offer.bonusCombined, 0) * multiplier,
+      equityBuyback: toNonNegative(offer.equityBuyback, 0) * multiplier,
+      signOnBonus: year === 1 ? toNonNegative(offer.signOnBonus, 0) : 0,
+    };
+
+    const fin = calculateOfferFinancials(yearOffer, { equityTaxMode });
+    cumulativeNetTotal = round2(cumulativeNetTotal + fin.annualNetTotal);
+    cumulativeAfterTaxCash = round2(cumulativeAfterTaxCash + fin.annualAfterTaxCash);
+    cumulativeBilateralHousing = round2(cumulativeBilateralHousing + fin.annualBilateralHousing);
+    cumulativeNetAssets = round2(cumulativeNetAssets + fin.annualNetSavings);
+
+    timeline.push({
+      year,
+      multiplier: Math.round((multiplier + Number.EPSILON) * 10000) / 10000,
+      grossAnnualCash: fin.grossAnnualCash,
+      grossTotalPackage: fin.grossTotalPackage,
+      annualAfterTaxCash: fin.annualAfterTaxCash,
+      annualBilateralHousing: fin.annualBilateralHousing,
+      annualNetTotal: fin.annualNetTotal,
+      annualNetSavings: fin.annualNetSavings,
+      totalTax: fin.totalTax,
+      cumulativeNetTotal,
+      cumulativeAfterTaxCash,
+      cumulativeBilateralHousing,
+      cumulativeNetAssets,
+    });
+  }
+
+  return {
+    years,
+    raiseRatePer3Years,
+    annualizedRaiseRate,
+    timeline,
+    year1: timeline[0],
+    finalYear: timeline[timeline.length - 1],
+  };
+}

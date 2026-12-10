@@ -7,6 +7,7 @@ import {
   calcSeparateBonusTax,
   calculateOfferFinancials,
   checkBonusBlindSpot,
+  projectOfferGrowth,
 } from '../src/tax.js';
 import { createDefaultOffer } from '../src/presets.js';
 
@@ -136,5 +137,45 @@ describe('中国个税与五险一金核心计算', () => {
     assert.equal(fin.weeklyTotalHours, 69);
     assert.ok(fin.hourlyRateNoCommute > fin.hourlyRateWithCommute);
     assert.ok(fin.warnings.some((w) => w.type === 'overload'));
+  });
+
+  it('未来多年涨薪与累计总资产推演：0% 涨薪、签字费仅计首年、每3年复利与反超验证', () => {
+    const baseWithSignOn = createDefaultOffer({
+      baseSalary: 20000,
+      signOnBonus: 30000,
+      raiseRatePer3Years: 0,
+    });
+    const flatProj = projectOfferGrowth(baseWithSignOn, { years: 5 });
+    assert.equal(flatProj.timeline.length, 5);
+    assert.ok(flatProj.timeline[0].annualNetTotal > flatProj.timeline[1].annualNetTotal);
+    assert.equal(flatProj.timeline[1].annualNetTotal, 233520);
+    assert.equal(flatProj.timeline[4].annualNetTotal, 233520);
+
+    // 每3年涨薪15%：第4年税前收入精确为第1年（无签字费）的 1.15 倍，第7年为 1.3225 倍
+    const growthOffer = createDefaultOffer({
+      baseSalary: 20000,
+      raiseRatePer3Years: 15,
+      monthlyLivingCost: 5000,
+    });
+    const growthProj = projectOfferGrowth(growthOffer, { years: 10 });
+    assert.equal(growthProj.timeline[0].grossTotalPackage, 268800);
+    assert.ok(Math.abs(growthProj.timeline[3].grossTotalPackage - 268800 * 1.15) < 1);
+    assert.ok(Math.abs(growthProj.timeline[6].grossTotalPackage - 268800 * 1.15 * 1.15) < 1);
+    assert.equal(
+      Math.round(growthProj.finalYear.cumulativeNetTotal - growthProj.finalYear.cumulativeNetAssets),
+      5000 * 12 * 10
+    );
+
+    // 起薪低但每3年+30% 的 Offer 在 15 年周期内累计总资产反超起薪高但每3年+3% 的 Offer
+    const lowStartHighGrowth = projectOfferGrowth(
+      createDefaultOffer({ baseSalary: 18000, housingBase: 18000, pensionBase: 18000, medicalBase: 18000, maternityBase: 18000, unemploymentBase: 18000, raiseRatePer3Years: 30 }),
+      { years: 15 }
+    );
+    const highStartLowGrowth = projectOfferGrowth(
+      createDefaultOffer({ baseSalary: 24000, housingBase: 24000, pensionBase: 24000, medicalBase: 24000, maternityBase: 24000, unemploymentBase: 24000, raiseRatePer3Years: 3 }),
+      { years: 15 }
+    );
+    assert.ok(lowStartHighGrowth.year1.cumulativeNetTotal < highStartLowGrowth.year1.cumulativeNetTotal);
+    assert.ok(lowStartHighGrowth.finalYear.cumulativeNetTotal > highStartLowGrowth.finalYear.cumulativeNetTotal);
   });
 });

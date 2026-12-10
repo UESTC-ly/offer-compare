@@ -13,10 +13,18 @@ import {
 import {
   renderCompStackChart,
   renderEfficiencyChart,
+  renderGrowthProjectionChart,
   renderRadarChart,
 } from './charts.js';
+import { projectOfferGrowth } from './tax.js';
 
 const STORAGE_KEY = 'offer-compare-state-v2';
+
+function clampProjectionYears(val) {
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num)) return 10;
+  return Math.min(30, Math.max(1, num));
+}
 
 function createInitialState() {
   return {
@@ -24,6 +32,7 @@ function createInitialState() {
     weights: { ...WEIGHT_PRESETS.balanced.weights },
     equityTaxMode: 'separate',
     useLivingCost: false,
+    projectionYears: 10,
     offers: createInitialOffers(),
   };
 }
@@ -43,6 +52,7 @@ function loadState() {
       weights: { ...base.weights, ...(parsed.weights || {}) },
       equityTaxMode: parsed.equityTaxMode === 'combined' ? 'combined' : 'separate',
       useLivingCost: Boolean(parsed.useLivingCost),
+      projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
       offers: parsed.offers.map((o, idx) =>
         createDefaultOffer({
           ...o,
@@ -369,13 +379,40 @@ function buildWlbHintMarkup(item) {
   `;
 }
 
+function getOfferProjections(evaluation) {
+  return evaluation.offers.map((item, idx) => ({
+    offer: item.offer,
+    colorIndex: idx,
+    projection: projectOfferGrowth(item.offer, {
+      years: state.projectionYears,
+      equityTaxMode: state.equityTaxMode,
+    }),
+  }));
+}
+
+function buildCardProjectionSummaryMarkup(projection) {
+  const years = projection.years;
+  const finalAnnual = projection.finalYear.annualNetTotal;
+  const finalAssets = state.useLivingCost
+    ? projection.finalYear.cumulativeNetAssets
+    : projection.finalYear.cumulativeNetTotal;
+  const assetLabel = state.useLivingCost ? `${years} 年扣消费净资产` : `${years} 年累计总资产`;
+
+  return `
+    <div class="projection-mini-kpi">
+      <div class="extra-kpi-label">第 ${years} 年税后年薪(含公积金)</div>
+      <div class="extra-kpi-val tabular">${formatMoney(finalAnnual)}</div>
+    </div>
+    <div class="projection-mini-kpi">
+      <div class="extra-kpi-label">${escapeHtml(assetLabel)}</div>
+      <div class="extra-kpi-val tabular">${formatMoney(finalAssets)}</div>
+    </div>
+  `;
+}
+
 function renderOfferCards(evaluation) {
   const grid = document.getElementById('offerCardsGrid');
   if (!grid) return;
-
-  const cityOptions = Object.values(CITY_PRESETS)
-    .map((c) => `<option value="${c.key}">${escapeHtml(c.label)}</option>`)
-    .join('');
 
   const canDelete = state.offers.length > 1;
 
@@ -383,6 +420,16 @@ function renderOfferCards(evaluation) {
     .map((item, idx) => {
       const o = item.offer;
       const color = OFFER_COLORS[idx % OFFER_COLORS.length];
+      const cityOptions = Object.values(CITY_PRESETS)
+        .map(
+          (c) =>
+            `<option value="${c.key}" ${o.cityKey === c.key ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+        )
+        .join('');
+      const projection = projectOfferGrowth(o, {
+        years: state.projectionYears,
+        equityTaxMode: state.equityTaxMode,
+      });
 
       return `
       <article class="offer-card" data-offer-card="${o.id}" style="--offer-color: ${color}">
@@ -413,7 +460,7 @@ function renderOfferCards(evaluation) {
             <h3 class="card-group-title">基本薪资</h3>
             <div class="sub-panel-tools">
               <button type="button" class="btn btn-xs btn-secondary" data-action="sync-bases" data-offer-id="${o.id}">基数同步月薪</button>
-              <select class="city-select" aria-label="填充城市五险一金参考基数" data-action="apply-city" data-offer-id="${o.id}">
+              <select class="city-select ${o.cityKey ? 'is-selected' : ''}" aria-label="填充城市五险一金参考基数" data-action="apply-city" data-offer-id="${o.id}">
                 <option value="">城市参考…</option>
                 ${cityOptions}
               </select>
@@ -471,6 +518,19 @@ function renderOfferCards(evaluation) {
         <div class="extra-kpi-strip" data-card-extra-kpi="${o.id}">
           ${buildExtraKpiMarkup(item)}
         </div>
+
+        <section class="projection-mini-box">
+          <div class="projection-mini-head">
+            <h3 class="sub-panel-title">未来涨薪与资产预期</h3>
+            <span class="annualized-hint tabular" data-annualized-hint="${o.id}">折合年化 +${projection.annualizedRaiseRate.toFixed(1)}%</span>
+          </div>
+          <div class="inline-fields-list">
+            ${renderInlineField(o.id, 'raiseRatePer3Years', '平均每3年调薪', o.raiseRatePer3Years, '%', '1')}
+          </div>
+          <div class="projection-mini-kpis" data-card-projection="${o.id}">
+            ${buildCardProjectionSummaryMarkup(projection)}
+          </div>
+        </section>
 
         <div class="card-warnings" data-card-warnings="${o.id}">
           ${buildWarningsMarkup(item)}
@@ -696,6 +756,130 @@ function renderMatrixTable(evaluation) {
   `;
 }
 
+function renderGrowthProjectionPanel(evaluation) {
+  const projections = getOfferProjections(evaluation);
+  const years = state.projectionYears;
+  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
+  const assetLabel = state.useLivingCost ? '扣生活成本累计净资产' : '累计总资产（含双边公积金）';
+
+  // 更新年限按钮激活态与输入框（不抢占焦点）
+  const pills = document.querySelectorAll('[data-horizon-years]');
+  for (const btn of pills) {
+    btn.classList.toggle('is-active', Number(btn.dataset.horizonYears) === years);
+  }
+  const yearsInput = document.getElementById('projectionYearsInput');
+  if (yearsInput && document.activeElement !== yearsInput) {
+    yearsInput.value = String(years);
+  }
+
+  // 更新每张卡片内的小推演摘要与折合年化率
+  for (const entry of projections) {
+    const id = entry.offer.id;
+    const hintEl = document.querySelector(`[data-annualized-hint="${id}"]`);
+    if (hintEl) {
+      hintEl.textContent = `折合年化 +${entry.projection.annualizedRaiseRate.toFixed(1)}%`;
+    }
+    const summaryEl = document.querySelector(`[data-card-projection="${id}"]`);
+    if (summaryEl) {
+      summaryEl.innerHTML = buildCardProjectionSummaryMarkup(entry.projection);
+    }
+  }
+
+  // 生成多年度洞见横幅（含反超年份检测）
+  const banner = document.getElementById('growthInsightBanner');
+  if (banner && projections.length > 0) {
+    const sortedEnd = [...projections].sort(
+      (a, b) => b.projection.finalYear[assetKey] - a.projection.finalYear[assetKey]
+    );
+    const sortedY1 = [...projections].sort(
+      (a, b) => b.projection.year1[assetKey] - a.projection.year1[assetKey]
+    );
+    const leaderEnd = sortedEnd[0];
+    const endAsset = leaderEnd.projection.finalYear[assetKey];
+
+    if (projections.length === 1) {
+      banner.innerHTML = `按每 3 年调薪 <strong>+${leaderEnd.projection.raiseRatePer3Years}%</strong> 推演：第 <strong>${years}</strong> 年税后年收入将达 <strong class="tabular">${formatMoney(leaderEnd.projection.finalYear.annualNetTotal)}</strong>，${years} 年${assetLabel}约 <strong class="tabular">${formatMoney(endAsset)}</strong>。`;
+    } else {
+      const runnerEnd = sortedEnd[1];
+      const gap = endAsset - runnerEnd.projection.finalYear[assetKey];
+      const allSame = Math.abs(gap) < 1;
+
+      if (allSame) {
+        banner.innerHTML = `当前各 Offer 在 <strong>${years}</strong> 年周期内${assetLabel}完全一致（均约 <strong class="tabular">${formatMoney(endAsset)}</strong>），试着调高其中一方的「平均每3年调薪」比例观察复利差距。`;
+      } else {
+        let crossoverText = '';
+        if (leaderEnd.offer.id !== sortedY1[0].offer.id) {
+          const crossYear = leaderEnd.projection.timeline.find(
+            (t, idx) => t[assetKey] > sortedY1[0].projection.timeline[idx][assetKey]
+          )?.year;
+          if (crossYear) {
+            crossoverText = `（前期由 ${escapeHtml(sortedY1[0].offer.name)} 领先，但 ${escapeHtml(leaderEnd.offer.name)} 将在<strong>第 ${crossYear} 年</strong>累计反超！）`;
+          }
+        }
+        banner.innerHTML = `未来 <strong>${years}</strong> 年${assetLabel}最高：<strong>${escapeHtml(leaderEnd.offer.name)}</strong>（累计 <strong class="tabular">${formatMoney(endAsset)}</strong>，领先第 2 名 ${escapeHtml(runnerEnd.offer.name)} <strong class="tabular">+${formatMoney(gap)}</strong>）${crossoverText}`;
+      }
+    }
+  }
+
+  // 渲染双趋势 SVG 图
+  const chartHost = document.getElementById('growthChartContainer');
+  if (chartHost) {
+    chartHost.innerHTML = renderGrowthProjectionChart(projections, {
+      useLivingCost: state.useLivingCost,
+    });
+  }
+
+  // 渲染里程碑年份明细表
+  const table = document.getElementById('growthMilestoneTable');
+  if (table && projections.length > 0) {
+    const milestoneYears = [...new Set([1, 3, 5, 10, 15, 20, years].filter((y) => y <= years))].sort(
+      (a, b) => a - b
+    );
+    const headCols = projections
+      .map(
+        (p) =>
+          `<th>${escapeHtml(p.offer.name)} 税后年薪</th><th>${escapeHtml(p.offer.name)} 累计资产</th>`
+      )
+      .join('');
+
+    const rowsHtml = milestoneYears
+      .map((yr) => {
+        const entries = projections.map((p) => p.projection.timeline[yr - 1]);
+        const maxAnnual = Math.max(...entries.map((e) => e.annualNetTotal));
+        const maxAsset = Math.max(...entries.map((e) => e[assetKey]));
+        const allAnnualEqual = entries.every((e) => Math.abs(e.annualNetTotal - maxAnnual) < 1);
+        const allAssetEqual = entries.every((e) => Math.abs(e[assetKey] - maxAsset) < 1);
+
+        const cells = entries
+          .map((e) => {
+            const bestAnn =
+              entries.length > 1 && !allAnnualEqual && Math.abs(e.annualNetTotal - maxAnnual) < 1;
+            const bestAst =
+              entries.length > 1 && !allAssetEqual && Math.abs(e[assetKey] - maxAsset) < 1;
+            return `
+              <td class="tabular ${bestAnn ? 'is-best' : ''}">${formatMoney(e.annualNetTotal)}</td>
+              <td class="tabular ${bestAst ? 'is-best' : ''}">${formatMoney(e[assetKey])}</td>
+            `;
+          })
+          .join('');
+        return `<tr><td>第 ${yr} 年</td>${cells}</tr>`;
+      })
+      .join('');
+
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>里程碑年份</th>
+          ${headCols}
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    `;
+  }
+
+  return projections;
+}
+
 /**
  * 局部更新计算产物（不重建 Offer 卡片输入 DOM，保证持续输入绝不丢失焦点）
  */
@@ -717,6 +901,7 @@ function updateComputedOutputs(evaluation) {
 
   updateWeightPercentagesOnly(evaluation);
   renderQuickVerdictBar(evaluation);
+  renderGrowthProjectionPanel(evaluation);
   renderVerdict(evaluation);
   renderCharts(evaluation);
   renderMatrixTable(evaluation);
@@ -736,6 +921,7 @@ function fullRender() {
   renderQuickVerdictBar(evaluation);
   renderWeightControls(evaluation);
   renderOfferCards(evaluation);
+  renderGrowthProjectionPanel(evaluation);
   renderVerdict(evaluation);
   renderCharts(evaluation);
   renderMatrixTable(evaluation);
@@ -789,6 +975,20 @@ function buildMarkdownReport(evaluation) {
     const f = item.financials;
     lines.push(
       `| ${item.offer.name} | ${item.totalScore.toFixed(1)} | ${formatDecimal2(f.annualNetTotal)} | ${formatDecimal2(f.annualAfterTaxCash)} | ${formatDecimal2(f.totalTax)} | ${f.weeklyTotalHours.toFixed(1)}h | ¥${f.hourlyRateWithCommute.toFixed(1)}/h |`
+    );
+  }
+  lines.push('');
+  const projections = getOfferProjections(evaluation);
+  lines.push(`## 未来 ${state.projectionYears} 年涨薪与累计总资产推演`);
+  lines.push('');
+  lines.push(`| Offer | 每3年调薪 | 第 ${state.projectionYears} 年税后年薪 | ${state.projectionYears} 年累计总资产 |`);
+  lines.push('| --- | ---: | ---: | ---: |');
+  for (const entry of projections) {
+    const finalAsset = state.useLivingCost
+      ? entry.projection.finalYear.cumulativeNetAssets
+      : entry.projection.finalYear.cumulativeNetTotal;
+    lines.push(
+      `| ${entry.offer.name} | +${entry.projection.raiseRatePer3Years}% | ${formatMoney(entry.projection.finalYear.annualNetTotal)} | ${formatMoney(finalAsset)} |`
     );
   }
   lines.push('');
@@ -886,6 +1086,23 @@ function bindEvents() {
     }
   });
 
+  // 推演年限快捷按钮与自定义输入
+  document.getElementById('horizonPills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-horizon-years]');
+    if (!btn) return;
+    state.projectionYears = clampProjectionYears(btn.dataset.horizonYears);
+    saveState();
+    updateComputedOutputs(getEvaluation());
+  });
+
+  document.getElementById('projectionYearsInput')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (!Number.isFinite(val) || val < 1) return;
+    state.projectionYears = clampProjectionYears(val);
+    saveState();
+    updateComputedOutputs(getEvaluation());
+  });
+
   // 权重预设点击
   document.getElementById('weightPresetButtons')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-weight-preset]');
@@ -939,18 +1156,29 @@ function bindEvents() {
     updateComputedOutputs(getEvaluation());
   });
 
-  // Offer 卡片内城市参考填充下拉框
+  // Offer 卡片内城市参考填充下拉框（保留所选城市显示并持久保存）
   cardsGrid?.addEventListener('change', (e) => {
     const select = e.target.closest('[data-action="apply-city"]');
-    if (!select || !select.value) return;
+    if (!select) return;
     const offerId = select.dataset.offerId;
-    const city = CITY_PRESETS[select.value];
     const offer = state.offers.find((o) => o.id === offerId);
-    if (!city || !offer) return;
+    if (!offer) return;
 
+    if (!select.value) {
+      offer.cityKey = '';
+      select.classList.remove('is-selected');
+      saveState();
+      return;
+    }
+
+    const city = CITY_PRESETS[select.value];
+    if (!city) return;
+
+    const prevCity = offer.cityKey ? CITY_PRESETS[offer.cityKey] : null;
     const clampedSocial = Math.min(city.socialMax, Math.max(city.socialMin, offer.baseSalary));
     const clampedHousing = Math.min(city.housingMax, Math.max(city.housingMin, offer.baseSalary));
 
+    offer.cityKey = city.key;
     offer.housingBase = clampedHousing;
     offer.housingPersonalRate = city.housingRate;
     offer.housingCompanyRate = city.housingRate;
@@ -962,11 +1190,11 @@ function bindEvents() {
     offer.maternityRate = city.maternityRate;
     offer.unemploymentBase = clampedSocial;
     offer.unemploymentRate = city.unemploymentRate;
-    if (offer.monthlyLivingCost === 0) {
+    if (offer.monthlyLivingCost === 0 || (prevCity && offer.monthlyLivingCost === prevCity.livingCost)) {
       offer.monthlyLivingCost = city.livingCost;
     }
 
-    select.value = '';
+    select.classList.add('is-selected');
     saveState();
     syncOfferInputsInPlace(offer);
     updateComputedOutputs(getEvaluation());

@@ -18,8 +18,10 @@ export function createDefaultOffer(overrides = {}) {
   return {
     id: overrides.id || `offer-${Math.random().toString(36).slice(2, 8)}`,
     name: 'Offer 1',
+    cityKey: '',
     // 基本薪资
     baseSalary: 20000,
+    raiseRatePer3Years: 15,
     // 公积金
     housingBase: 20000,
     housingPersonalRate: 12,
