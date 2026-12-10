@@ -1,0 +1,14 @@
+{
+  "name": "offer-compare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offer 综合对比与决策参考工具：支持中国五险一金与个税精准计算、工作强度与真实时薪测算、未来发展多维权重评分及直观可视化推荐",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

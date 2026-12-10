@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offer 综合对比与决策参考工具</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23175CD3'/%3E%3Cpath d='M16 42h8V26h-8v16zm12 0h8V18h-8v24zm12 0h8V32h-8v10z' fill='%23ffffff'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">OC</div>
+        <div>
+          <h1 class="brand-title">Offer 综合对比与决策参考</h1>
+          <p class="brand-subtitle">中国五险一金与个税精准测算 · 真实时薪 · 六维权重决策</p>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <label class="inline-control">
+          <span>场景预设</span>
+          <select id="scenarioSelect" aria-label="选择对比场景预设"></select>
+        </label>
+
+        <label class="inline-control">
+          <span>期权计税</span>
+          <select id="equityTaxModeSelect" aria-label="期权回购计税模式">
+            <option value="separate">单独计税</option>
+            <option value="combined">并入综合所得</option>
+          </select>
+        </label>
+
+        <label class="toggle-chip">
+          <input type="checkbox" id="useLivingCostToggle" />
+          <span>按扣除生活成本结余评分</span>
+        </label>
+
+        <div class="btn-group">
+          <button type="button" class="btn btn-primary" id="addOfferBtn">+ 添加 Offer</button>
+          <button type="button" class="btn btn-secondary" id="exportMdBtn">导出 Markdown</button>
+          <button type="button" class="btn btn-secondary" id="exportJsonBtn">导出 JSON</button>
+          <label class="btn btn-secondary file-btn">
+            导入 JSON
+            <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+          </label>
+          <button type="button" class="btn btn-ghost" id="resetBtn">重置默认</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- 决策结论与偏好反转分析 -->
+    <section class="panel verdict-panel" aria-labelledby="verdictHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="verdictHeading">综合决策推荐</h2>
+          <p class="section-desc">基于税后净收益、真实时薪、工作强度与职业发展的加权评估</p>
+        </div>
+        <span class="badge" id="confidenceBadge">计算中</span>
+      </div>
+      <div id="verdictContent" class="verdict-body"></div>
+    </section>
+
+    <!-- 权重调节面板 -->
+    <section class="panel weight-panel" aria-labelledby="weightHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="weightHeading">决策权重偏好（自动归一化为 100%）</h2>
+          <p class="section-desc">一键切换典型决策倾向，或拖动滑块自定义各维度重要性</p>
+        </div>
+        <div id="weightPresetButtons" class="preset-pills" role="group" aria-label="权重预设"></div>
+      </div>
+      <div id="weightSlidersGrid" class="weight-sliders-grid"></div>
+    </section>
+
+    <!-- Offer 输入卡片区 -->
+    <section class="offers-section" aria-labelledby="offersHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="offersHeading">Offer 参数配置</h2>
+          <p class="section-desc">实时测算五险一金、个税盲区、常态年收入与含通勤真实时薪（数据自动保存在本地浏览器）</p>
+        </div>
+      </div>
+      <div id="offerCardsGrid" class="offer-cards-grid"></div>
+    </section>
+
+    <!-- 可视化分析图表 -->
+    <section class="charts-section" aria-labelledby="chartsHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="chartsHeading">多维可视化分析</h2>
+          <p class="section-desc">零依赖原生矢量图表：能力轮廓、薪酬去向结构与工时效率象限</p>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <article class="panel chart-card">
+          <h3>六维能力雷达对比</h3>
+          <div id="radarChartContainer"></div>
+        </article>
+        <article class="panel chart-card">
+          <h3>年度薪酬结构与净收益</h3>
+          <div id="compChartContainer"></div>
+        </article>
+        <article class="panel chart-card chart-card-wide">
+          <h3>工时效率象限与真实时薪</h3>
+          <div id="efficiencyChartContainer"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 全量明细对比矩阵 -->
+    <section class="panel matrix-panel" aria-labelledby="matrixHeading">
+      <div class="section-head">
+        <div>
+          <h2 id="matrixHeading">全维度指标对比矩阵</h2>
+          <p class="section-desc">横向核对各项收入构成、税费明细、工时效率与六维得分</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="compare-table" id="compareMatrixTable"></table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <p>说明：五险一金与个税依据中国大陆现行综合所得与年终奖单独计税规则测算，期权与专项扣除请以实际发薪与汇算清缴为准。</p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
