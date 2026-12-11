@@ -1,4 +1,4 @@
-import { calculateOfferFinancials } from './tax.js';
+import { calculateOfferFinancials, projectOfferGrowth } from './tax.js';
 
 /** 6 个决策评估维度 */
 export const DIMENSIONS = [
@@ -135,6 +135,8 @@ export function evaluateOffers(offers, options = {}) {
   const safeOffers = Array.isArray(offers) ? offers : [];
   const equityTaxMode = options.equityTaxMode === 'combined' ? 'combined' : 'separate';
   const useLivingCost = Boolean(options.useLivingCost);
+  const rawYears = Math.round(Number(options.projectionYears));
+  const scoringYears = Number.isFinite(rawYears) ? Math.min(30, Math.max(1, rawYears)) : 1;
   const { ratios, percents } = normalizeWeights(options.weights || WEIGHT_PRESETS.balanced.weights);
 
   if (safeOffers.length === 0) {
@@ -153,21 +155,39 @@ export function evaluateOffers(offers, options = {}) {
       weights: { ratios, percents },
       useLivingCost,
       equityTaxMode,
+      scoringYears,
     };
   }
 
   const financialsList = safeOffers.map((offer) =>
     calculateOfferFinancials(offer, { equityTaxMode })
   );
-
-  const incomeMetricValues = financialsList.map((fin) =>
-    useLivingCost ? fin.annualNetSavings : fin.annualNetTotal
+  const projectionsList = safeOffers.map((offer) =>
+    projectOfferGrowth(offer, { years: scoringYears, equityTaxMode })
   );
+
+  const incomeMetricValues = financialsList.map((fin, idx) => {
+    if (scoringYears > 1) {
+      const finalYear = projectionsList[idx].finalYear;
+      return useLivingCost ? finalYear.cumulativeNetAssets : finalYear.cumulativeNetTotal;
+    }
+    return useLivingCost ? fin.annualNetSavings : fin.annualNetTotal;
+  });
+
+  const hourlyMetricValues = financialsList.map((fin, idx) => {
+    if (scoringYears > 1) {
+      const avgAnnualNet = projectionsList[idx].finalYear.cumulativeNetTotal / scoringYears;
+      return Math.round((avgAnnualNet / fin.annualWorkHoursWithCommute) * 100) / 100;
+    }
+    return fin.hourlyRateWithCommute;
+  });
+
   const incomeScores = ratioToBest(incomeMetricValues);
-  const hourlyScores = ratioToBest(financialsList.map((fin) => fin.hourlyRateWithCommute));
+  const hourlyScores = ratioToBest(hourlyMetricValues);
 
   const enriched = safeOffers.map((offer, idx) => {
     const fin = financialsList[idx];
+    const projection = projectionsList[idx];
     const wlbSubjective = clampScore10(offer.wlbSubjective);
     const growthTech = clampScore10(offer.growthTech);
     const growthBrand = clampScore10(offer.growthBrand);
@@ -188,8 +208,10 @@ export function evaluateOffers(offers, options = {}) {
     return {
       offer,
       financials: fin,
+      projection,
       dimensionScores,
       incomeMetric: incomeMetricValues[idx],
+      hourlyMetric: hourlyMetricValues[idx],
     };
   });
 
@@ -233,13 +255,19 @@ export function evaluateOffers(offers, options = {}) {
     for (const item of positives) {
       if (item.key === 'income') {
         const diff = winner.incomeMetric - runnerUp.incomeMetric;
-        const metricLabel = useLivingCost ? '扣除生活成本年结余' : '年度综合净收益';
+        const metricLabel =
+          scoringYears > 1
+            ? `${scoringYears}年${useLivingCost ? '扣消费累计净资产' : '累计总资产(含公积金)'}`
+            : useLivingCost
+              ? '扣除生活成本年结余'
+              : '年度综合净收益';
         winningReasons.push(
           `${metricLabel}多约 ¥${Math.round(diff).toLocaleString('zh-CN')}（${item.winnerScore.toFixed(1)} vs ${item.runnerScore.toFixed(1)} 分）`
         );
       } else if (item.key === 'hourly') {
+        const prefix = scoringYears > 1 ? `${scoringYears}年均含通勤真实时薪` : '含通勤真实时薪';
         winningReasons.push(
-          `含通勤真实时薪 ¥${winner.financials.hourlyRateWithCommute.toFixed(1)}/h，高于对比项 ¥${runnerUp.financials.hourlyRateWithCommute.toFixed(1)}/h`
+          `${prefix} ¥${winner.hourlyMetric.toFixed(1)}/h，高于对比项 ¥${runnerUp.hourlyMetric.toFixed(1)}/h`
         );
       } else if (item.key === 'wlb') {
         winningReasons.push(
@@ -264,8 +292,14 @@ export function evaluateOffers(offers, options = {}) {
         );
       } else if (item.key === 'income') {
         const diff = runnerUp.incomeMetric - winner.incomeMetric;
+        const metricLabel =
+          scoringYears > 1
+            ? `${scoringYears}年${useLivingCost ? '扣消费累计净资产' : '累计总资产'}`
+            : useLivingCost
+              ? '年净结余'
+              : '年度综合净收益';
         tradeoffs.push(
-          `${useLivingCost ? '年净结余' : '年度综合净收益'}比 ${runnerUp.offer.name} 少约 ¥${Math.round(diff).toLocaleString('zh-CN')}`
+          `${metricLabel}比 ${runnerUp.offer.name} 少约 ¥${Math.round(diff).toLocaleString('zh-CN')}`
         );
       } else {
         tradeoffs.push(
@@ -326,5 +360,6 @@ export function evaluateOffers(offers, options = {}) {
     weights: { ratios, percents },
     useLivingCost,
     equityTaxMode,
+    scoringYears,
   };
 }

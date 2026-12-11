@@ -152,4 +152,46 @@ describe('六维评分、权重归一化与推荐反转测试', () => {
     const closeEval = evaluateOffers([closeA, closeB]);
     assert.equal(closeEval.confidenceTier, '势均力敌');
   });
+
+  it('调高「平均每3年调薪」与推演周期时，综合决策评分与胜出者实时联动变化', () => {
+    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseRatePer3Years: 60 });
+    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseRatePer3Years: 15 });
+
+    // 仅按首年评分时，两者首年完全一致（不计入调薪）
+    const yr1Eval = evaluateOffers([o1, o2], { projectionYears: 1 });
+    assert.equal(yr1Eval.offers[0].totalScore, yr1Eval.offers[1].totalScore);
+
+    // 计入 3 年及以上推演后，高调薪 Offer 1 的税后收益、年均时薪与综合评分均领先
+    const yr3Eval = evaluateOffers([o1, o2], { projectionYears: 3 });
+    assert.ok(yr3Eval.offers[0].dimensionScores.income > yr3Eval.offers[1].dimensionScores.income);
+    assert.ok(yr3Eval.offers[0].dimensionScores.hourly > yr3Eval.offers[1].dimensionScores.hourly);
+    assert.ok(yr3Eval.offers[0].totalScore > yr3Eval.offers[1].totalScore);
+    assert.equal(yr3Eval.winner.offer.id, 'o1');
+
+    // 低起薪高成长 vs 高起薪低成长：1 年期 vs 10 年期胜出者反转
+    const slowHighStart = createDefaultOffer({
+      id: 'slow',
+      name: '高起薪慢涨',
+      baseSalary: 24000,
+      housingBase: 24000,
+      pensionBase: 24000,
+      medicalBase: 24000,
+      maternityBase: 24000,
+      unemploymentBase: 24000,
+      raiseRatePer3Years: 3,
+    });
+    const fastLowStart = createDefaultOffer({
+      id: 'fast',
+      name: '低起薪高涨',
+      baseSalary: 18000,
+      housingBase: 18000,
+      pensionBase: 18000,
+      medicalBase: 18000,
+      maternityBase: 18000,
+      unemploymentBase: 18000,
+      raiseRatePer3Years: 30,
+    });
+    assert.equal(evaluateOffers([slowHighStart, fastLowStart], { projectionYears: 1 }).winner.offer.id, 'slow');
+    assert.equal(evaluateOffers([slowHighStart, fastLowStart], { projectionYears: 10 }).winner.offer.id, 'fast');
+  });
 });

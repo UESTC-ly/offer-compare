@@ -32,6 +32,7 @@ function createInitialState() {
     weights: { ...WEIGHT_PRESETS.balanced.weights },
     equityTaxMode: 'separate',
     useLivingCost: false,
+    useGrowthInScore: true,
     projectionYears: 10,
     offers: createInitialOffers(),
   };
@@ -52,6 +53,8 @@ function loadState() {
       weights: { ...base.weights, ...(parsed.weights || {}) },
       equityTaxMode: parsed.equityTaxMode === 'combined' ? 'combined' : 'separate',
       useLivingCost: Boolean(parsed.useLivingCost),
+      useGrowthInScore:
+        parsed.useGrowthInScore !== undefined ? Boolean(parsed.useGrowthInScore) : true,
       projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
       offers: parsed.offers.map((o, idx) =>
         createDefaultOffer({
@@ -130,6 +133,10 @@ function renderToolbar() {
   if (equitySelect) {
     equitySelect.value = state.equityTaxMode;
   }
+  const growthToggle = document.getElementById('useGrowthInScoreToggle');
+  if (growthToggle) {
+    growthToggle.checked = state.useGrowthInScore;
+  }
   const livingToggle = document.getElementById('useLivingCostToggle');
   if (livingToggle) {
     livingToggle.checked = state.useLivingCost;
@@ -142,6 +149,7 @@ function renderQuickVerdictBar(evaluation) {
 
   const winner = evaluation.winner;
   const runnerUp = evaluation.runnerUp;
+  const years = evaluation.scoringYears || 1;
   if (!winner) {
     bar.innerHTML = '<span>请至少保留一份 Offer 进行对比。</span>';
     return;
@@ -161,30 +169,32 @@ function renderQuickVerdictBar(evaluation) {
     return;
   }
 
-  const netDiff = winner.financials.annualNetTotal - runnerUp.financials.annualNetTotal;
-  const allNetEqual = evaluation.offers.every(
-    (i) => Math.abs(i.financials.annualNetTotal - winner.financials.annualNetTotal) < 0.01
+  const metricDiff = winner.incomeMetric - runnerUp.incomeMetric;
+  const allMetricEqual = evaluation.offers.every(
+    (i) => Math.abs(i.incomeMetric - winner.incomeMetric) < 0.01
   );
 
-  if (allNetEqual && evaluation.scoreGap < 0.1) {
+  if (allMetricEqual && evaluation.scoreGap < 0.1) {
     bar.innerHTML = `
       <div class="quick-verdict-main">
         <span class="badge tier-close">基准一致</span>
-        <span>当前各 Offer 收益与评分一致（税后年收入均 <strong class="tabular">¥${formatDecimal2(winner.financials.annualNetTotal)}</strong>），直接在下方卡片修改任意数值即可实时对比差距</span>
+        <span>当前各 Offer 收益、调薪与评分一致（首年税后年收入均 <strong class="tabular">¥${formatDecimal2(winner.financials.annualNetTotal)}</strong>），修改任意薪资或调薪比例即可实时对比差距</span>
       </div>
     `;
     return;
   }
 
-  const netSign = netDiff >= 0 ? '+' : '-';
+  const diffSign = metricDiff >= 0 ? '+' : '-';
+  const diffLabel = years > 1 ? `${years}年累计资产差` : '税后年收入差';
+  const hourlyLabel = years > 1 ? `${years}年均时薪` : '含通勤时薪';
   bar.innerHTML = `
     <div class="quick-verdict-main">
       <span class="badge ${evaluation.confidenceTier === '明确推荐' ? 'tier-strong' : evaluation.confidenceTier === '综合略优' ? 'tier-slight' : 'tier-close'}">${escapeHtml(evaluation.confidenceTier)}</span>
       <span>当前推荐：<strong>${escapeHtml(winner.offer.name)}</strong>（<span class="tabular">${winner.totalScore.toFixed(1)}</span> 分 vs ${escapeHtml(runnerUp.offer.name)} <span class="tabular">${runnerUp.totalScore.toFixed(1)}</span> 分）</span>
     </div>
     <div class="quick-verdict-metrics">
-      <span>税后年收入差：<strong class="tabular">${netSign}¥${formatDecimal2(Math.abs(netDiff))}</strong></span>
-      <span>含通勤时薪：<strong class="tabular">¥${winner.financials.hourlyRateWithCommute.toFixed(1)}/h</strong> vs ¥${runnerUp.financials.hourlyRateWithCommute.toFixed(1)}/h</span>
+      <span>${diffLabel}：<strong class="tabular">${diffSign}¥${formatDecimal2(Math.abs(metricDiff))}</strong></span>
+      <span>${hourlyLabel}：<strong class="tabular">¥${winner.hourlyMetric.toFixed(1)}/h</strong> vs ¥${runnerUp.hourlyMetric.toFixed(1)}/h</span>
     </div>
   `;
 }
@@ -669,7 +679,7 @@ function renderVerdict(evaluation) {
         </div>
         <div class="verdict-score tabular">${winner.totalScore.toFixed(1)} 分</div>
       </div>
-      <p class="verdict-subtitle">${escapeHtml(evaluation.confidenceDetail)}</p>
+      <p class="verdict-subtitle">${escapeHtml(evaluation.confidenceDetail)}（评分口径：${evaluation.scoringYears > 1 ? `已计入未来 ${evaluation.scoringYears} 年涨薪与累计资产` : '仅按首年收益'}）</p>
       <div class="verdict-lists">
         <div class="verdict-list-box">
           <h4>核心胜出理由</h4>
@@ -719,6 +729,25 @@ function renderMatrixTable(evaluation) {
     { label: '税后现金到手', get: (i) => i.financials.annualAfterTaxCash, fmt: formatDecimal2, best: 'max' },
     { label: '公积金到账（个人+公司）', get: (i) => i.financials.annualBilateralHousing, fmt: formatDecimal2, best: 'max' },
     { label: '税后年收入（含公积金）', get: (i) => i.financials.annualNetTotal, fmt: formatDecimal2, best: 'max' },
+    ...(evaluation.scoringYears > 1
+      ? [
+          {
+            label: `未来 ${evaluation.scoringYears} 年累计总资产`,
+            get: (i) =>
+              evaluation.useLivingCost
+                ? i.projection.finalYear.cumulativeNetAssets
+                : i.projection.finalYear.cumulativeNetTotal,
+            fmt: formatDecimal2,
+            best: 'max',
+          },
+          {
+            label: `未来 ${evaluation.scoringYears} 年均含通勤时薪`,
+            get: (i) => i.hourlyMetric,
+            fmt: (v) => `¥${v.toFixed(1)}/h`,
+            best: 'max',
+          },
+        ]
+      : []),
     { label: '次年常态净收益（剔除签字费）', get: (i) => i.financials.steadyStateNetTotal, fmt: formatDecimal2, best: 'max' },
     { label: '扣除生活成本年净结余', get: (i) => i.financials.annualNetSavings, fmt: formatDecimal2, best: 'max' },
     { group: '五险一金与个税明细' },
@@ -994,6 +1023,7 @@ function getEvaluation() {
     weights: state.weights,
     equityTaxMode: state.equityTaxMode,
     useLivingCost: state.useLivingCost,
+    projectionYears: state.useGrowthInScore ? state.projectionYears : 1,
   });
 }
 
@@ -1030,6 +1060,9 @@ function buildMarkdownReport(evaluation) {
     `- **当前首选推荐**：${evaluation.winner ? `${evaluation.winner.offer.name}（${evaluation.winner.totalScore.toFixed(1)} 分 · ${evaluation.confidenceTier}）` : '无'}`
   );
   lines.push(`- **期权计税模式**：${state.equityTaxMode === 'separate' ? '单独计税' : '并入综合所得'}`);
+  lines.push(
+    `- **评分周期**：${evaluation.scoringYears > 1 ? `计入未来 ${evaluation.scoringYears} 年涨薪与累计资产` : '仅按首年收益'}`
+  );
   lines.push(
     `- **生活成本开关**：${state.useLivingCost ? '按扣除生活成本净结余评分' : '按年度综合净收益评分'}`
   );
@@ -1099,6 +1132,13 @@ function bindEvents() {
   // 期权计税模式
   document.getElementById('equityTaxModeSelect')?.addEventListener('change', (e) => {
     state.equityTaxMode = e.target.value === 'combined' ? 'combined' : 'separate';
+    saveState();
+    updateComputedOutputs(getEvaluation());
+  });
+
+  // 综合评分是否计入未来涨薪开关
+  document.getElementById('useGrowthInScoreToggle')?.addEventListener('change', (e) => {
+    state.useGrowthInScore = Boolean(e.target.checked);
     saveState();
     updateComputedOutputs(getEvaluation());
   });
