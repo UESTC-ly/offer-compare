@@ -2,6 +2,8 @@
 
 零依赖纯静态 Web 应用，帮助你对中国大陆多个工作 Offer 进行全维度量化对比：五险一金与个税精准测算、年终奖盲区预警、真实时薪计算、六维加权决策推荐与偏好敏感度反转分析。
 
+在线直接使用：https://uestc-ly.github.io/offer-compare/
+
 ## 核心亮点
 
 - **直观并排账单对比（开箱即用 Offer 1 / Offer 2）**：
@@ -55,6 +57,10 @@ python3 -m http.server 8080
 1. 打开仓库页面 **Settings → Pages**。
 2. 在 **Build and deployment → Source** 中选择 **Deploy from a branch**。
 3. Branch 选择 `main` 与 `/ (root)` 目录并保存，等待约 1 分钟即可生成在线访问链接。
+
+## 致谢与灵感来源
+
+本项目的并排对比账单结构与薪资明细灵感源自开源项目 **[FanZR87/salary-compare](https://github.com/FanZR87/salary-compare)**（在线版：https://fanzr87.github.io/salary-compare/ ），感谢原作者的优秀设计与清晰表达。本项目在此基础上从零重构，并进一步扩展了年终奖盲区自动预警、含通勤真实时薪、六维权重决策模型、反事实偏好反转提示、未来 3 年调薪周期资产推演及零依赖原生 SVG 可视化图表等功能。
 
 ## License
 

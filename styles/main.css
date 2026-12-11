@@ -1424,6 +1424,19 @@ circle.is-active-dot {
   text-align: center;
 }
 
+.footer p {
+  margin: 4px 0;
+}
+
+.footer a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.footer a:hover {
+  text-decoration: underline;
+}
+
 .toast {
   position: fixed;
   right: 20px;

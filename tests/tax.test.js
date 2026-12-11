@@ -181,8 +181,8 @@ describe('中国个税与五险一金核心计算', () => {
   });
 
   it('多年走势 SVG 图为每一年渲染数据节点、热区列与逐年数值微标签', () => {
-    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseRatePer3Years: 73 });
-    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseRatePer3Years: 40 });
+    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseRatePer3Years: 25 });
+    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseRatePer3Years: 10 });
     const html = renderGrowthProjectionChart([
       { offer: o1, colorIndex: 0, projection: projectOfferGrowth(o1, { years: 10 }) },
       { offer: o2, colorIndex: 1, projection: projectOfferGrowth(o2, { years: 10 }) },
