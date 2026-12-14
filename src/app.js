@@ -2,21 +2,21 @@ import {
   DIMENSIONS,
   WEIGHT_PRESETS,
   evaluateOffers,
-} from './scoring.js?v=20261214b';
+} from './scoring.js?v=20261214c';
 import {
   CITY_PRESETS,
   OFFER_COLORS,
   SCHEDULE_PRESETS,
   createDefaultOffer,
   createInitialOffers,
-} from './presets.js?v=20261214b';
+} from './presets.js?v=20261214c';
 import {
   renderCompStackChart,
   renderEfficiencyChart,
   renderGrowthProjectionChart,
   renderRadarChart,
-} from './charts.js?v=20261214b';
-import { projectOfferGrowth } from './tax.js?v=20261214b';
+} from './charts.js?v=20261214c';
+import { projectOfferGrowth } from './tax.js?v=20261214c';
 
 const STORAGE_KEY = 'offer-compare-state-v2';
 const USER_DEFAULT_KEY = 'offer-compare-user-default-v1';
@@ -55,13 +55,14 @@ function normalizeLoadedState(parsed) {
       parsed.useGrowthInScore !== undefined ? Boolean(parsed.useGrowthInScore) : true,
     growthTaxBasis: parsed.growthTaxBasis === 'preTax' ? 'preTax' : 'afterTax',
     projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
-    offers: parsed.offers.map((o, idx) =>
-      createDefaultOffer({
-        ...o,
+    offers: parsed.offers.map((o, idx) => {
+      const { raiseRatePer3Years: _legacyRaiseRate, ...cleanOffer } = o || {};
+      return createDefaultOffer({
+        ...cleanOffer,
         id: o.id || `offer-restored-${idx + 1}`,
         name: o.name || `Offer ${idx + 1}`,
-      })
-    ),
+      });
+    }),
   };
 }
 
@@ -222,14 +223,14 @@ function renderQuickVerdictBar(evaluation) {
     bar.innerHTML = `
       <div class="quick-verdict-main">
         <span class="badge tier-close">基准一致</span>
-        <span>当前各 Offer 收益、调薪与评分一致（首年税后年收入均 <strong class="tabular">¥${formatDecimal2(winner.financials.annualNetTotal)}</strong>），修改任意薪资或调薪比例即可实时对比差距</span>
+        <span>当前各 Offer 收益、涨薪与评分一致（首年税后年收入均 <strong class="tabular">¥${formatDecimal2(winner.financials.annualNetTotal)}</strong>），修改任意薪资或每 3 年涨薪金额即可实时对比差距</span>
       </div>
     `;
     return;
   }
 
   const diffSign = metricDiff >= 0 ? '+' : '-';
-  const diffLabel = years > 1 ? `${years}年累计资产差` : '税后年收入差';
+  const diffLabel = years > 1 ? `${years}年累计薪资差` : '税后年收入差';
   const hourlyLabel = years > 1 ? `${years}年均时薪` : '含通勤时薪';
   bar.innerHTML = `
     <div class="quick-verdict-main">
@@ -453,11 +454,11 @@ function getGrowthBasisMeta() {
       annualKey: 'grossTotalPackage',
       assetKey: 'cumulativeGrossTotal',
       annualCol: '税前年薪',
-      assetCol: '税前累计',
+      assetCol: '累计税前薪资',
       annualCard: '税前年薪(含公司公积金)',
-      assetCard: '累计税前总收入',
-      bannerAsset: '累计税前总收入（含公司公积金）',
-      basisHint: '税前年薪与税前累计收入',
+      assetCard: '累计税前薪资',
+      bannerAsset: '累计税前薪资（含公司公积金）',
+      basisHint: '税前年薪与累计税前薪资',
     };
   }
   return {
@@ -465,11 +466,11 @@ function getGrowthBasisMeta() {
     annualKey: 'annualNetTotal',
     assetKey: state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal',
     annualCol: '税后年薪',
-    assetCol: '累计资产',
+    assetCol: state.useLivingCost ? '扣消费净薪资' : '累计薪资',
     annualCard: '税后年薪(含公积金)',
-    assetCard: state.useLivingCost ? '扣消费净资产' : '累计总资产',
-    bannerAsset: state.useLivingCost ? '扣生活成本累计净资产' : '累计总资产（含双边公积金）',
-    basisHint: '税后年薪与累计总资产',
+    assetCard: state.useLivingCost ? '扣消费累计净薪资' : '累计税后薪资',
+    bannerAsset: state.useLivingCost ? '扣生活成本累计净薪资' : '累计税后薪资（含双边公积金）',
+    basisHint: '税后年薪与累计薪资',
   };
 }
 
@@ -624,11 +625,11 @@ function renderOfferCards(evaluation) {
 
         <section class="projection-mini-box">
           <div class="projection-mini-head">
-            <h3 class="sub-panel-title">未来涨薪与资产预期</h3>
-            <span class="annualized-hint tabular" data-annualized-hint="${o.id}">折合年化 +${projection.annualizedRaiseRate.toFixed(1)}%</span>
+            <h3 class="sub-panel-title">未来涨薪与累计薪资预期</h3>
+            <span class="annualized-hint tabular" data-annualized-hint="${o.id}">折合每年 +${formatMoney(projection.annualRaiseAmount)}</span>
           </div>
           <div class="inline-fields-list">
-            ${renderInlineField(o.id, 'raiseRatePer3Years', '平均每3年调薪', o.raiseRatePer3Years, '%', '1')}
+            ${renderInlineField(o.id, 'raiseAmountPer3Years', '平均每3年涨薪', o.raiseAmountPer3Years, '元/年', '5000')}
           </div>
           <div data-card-projection="${o.id}">
             ${buildCardProjectionSummaryMarkup(projection)}
@@ -749,7 +750,7 @@ function renderVerdict(evaluation) {
         </div>
         <div class="verdict-score tabular">${winner.totalScore.toFixed(1)} 分</div>
       </div>
-      <p class="verdict-subtitle">${escapeHtml(evaluation.confidenceDetail)}（评分口径：${evaluation.scoringYears > 1 ? `已计入未来 ${evaluation.scoringYears} 年涨薪与累计资产` : '仅按首年收益'}）</p>
+      <p class="verdict-subtitle">${escapeHtml(evaluation.confidenceDetail)}（评分口径：${evaluation.scoringYears > 1 ? `已计入未来 ${evaluation.scoringYears} 年涨薪与累计薪资` : '仅按首年收益'}）</p>
       <div class="verdict-lists">
         <div class="verdict-list-box">
           <h4>核心胜出理由</h4>
@@ -802,7 +803,7 @@ function renderMatrixTable(evaluation) {
     ...(evaluation.scoringYears > 1
       ? [
           {
-            label: `未来 ${evaluation.scoringYears} 年累计总资产`,
+            label: `未来 ${evaluation.scoringYears} 年累计薪资`,
             get: (i) =>
               evaluation.useLivingCost
                 ? i.projection.finalYear.cumulativeNetAssets
@@ -955,12 +956,12 @@ function renderGrowthProjectionPanel(evaluation) {
     yearsInput.value = String(years);
   }
 
-  // 更新每张卡片内的小推演摘要与折合年化率（保留逐年明细展开状态）
+  // 更新每张卡片内的小推演摘要与折合每年涨薪（保留逐年明细展开状态）
   for (const entry of projections) {
     const id = entry.offer.id;
     const hintEl = document.querySelector(`[data-annualized-hint="${id}"]`);
     if (hintEl) {
-      hintEl.textContent = `折合年化 +${entry.projection.annualizedRaiseRate.toFixed(1)}%`;
+      hintEl.textContent = `折合每年 +${formatMoney(entry.projection.annualRaiseAmount)}`;
     }
     const summaryEl = document.querySelector(`[data-card-projection="${id}"]`);
     if (summaryEl) {
@@ -982,14 +983,14 @@ function renderGrowthProjectionPanel(evaluation) {
     const endAsset = leaderEnd.projection.finalYear[assetKey];
 
     if (projections.length === 1) {
-      banner.innerHTML = `按每 3 年调薪 <strong>+${leaderEnd.projection.raiseRatePer3Years}%</strong> 推演：第 <strong>${years}</strong> 年${meta.annualCol}将达 <strong class="tabular">${formatMoney(leaderEnd.projection.finalYear[annualKey])}</strong>，${years} 年${assetLabel}约 <strong class="tabular">${formatMoney(endAsset)}</strong>。`;
+      banner.innerHTML = `按每 3 年涨薪 <strong>+${formatMoney(leaderEnd.projection.raiseAmountPer3Years)}</strong> 推演：第 <strong>${years}</strong> 年${meta.annualCol}将达 <strong class="tabular">${formatMoney(leaderEnd.projection.finalYear[annualKey])}</strong>，${years} 年${assetLabel}约 <strong class="tabular">${formatMoney(endAsset)}</strong>。`;
     } else {
       const runnerEnd = sortedEnd[1];
       const gap = endAsset - runnerEnd.projection.finalYear[assetKey];
       const allSame = Math.abs(gap) < 1;
 
       if (allSame) {
-        banner.innerHTML = `当前各 Offer 在 <strong>${years}</strong> 年周期内${assetLabel}完全一致（均约 <strong class="tabular">${formatMoney(endAsset)}</strong>），试着调高其中一方的「平均每3年调薪」比例观察复利差距。`;
+        banner.innerHTML = `当前各 Offer 在 <strong>${years}</strong> 年周期内${assetLabel}完全一致（均约 <strong class="tabular">${formatMoney(endAsset)}</strong>），试着调高其中一方的「平均每3年涨薪」金额观察差距变化。`;
       } else {
         let crossoverText = '';
         if (leaderEnd.offer.id !== sortedY1[0].offer.id) {
@@ -1136,7 +1137,7 @@ function buildMarkdownReport(evaluation) {
   );
   lines.push(`- **期权计税模式**：${state.equityTaxMode === 'separate' ? '单独计税' : '并入综合所得'}`);
   lines.push(
-    `- **评分周期**：${evaluation.scoringYears > 1 ? `计入未来 ${evaluation.scoringYears} 年涨薪与累计资产` : '仅按首年收益'}`
+    `- **评分周期**：${evaluation.scoringYears > 1 ? `计入未来 ${evaluation.scoringYears} 年涨薪与累计薪资` : '仅按首年收益'}`
   );
   lines.push(
     `- **生活成本开关**：${state.useLivingCost ? '按扣除生活成本净结余评分' : '按年度综合净收益评分'}`
@@ -1170,7 +1171,7 @@ function buildMarkdownReport(evaluation) {
   lines.push('');
   const projections = getOfferProjections(evaluation);
   const meta = getGrowthBasisMeta();
-  lines.push(`## 未来 ${state.projectionYears} 年逐年年薪与累计总资产推演（${meta.isPreTax ? '税前' : '税后'}口径）`);
+  lines.push(`## 未来 ${state.projectionYears} 年逐年年薪与累计薪资推演（${meta.isPreTax ? '税前' : '税后'}口径）`);
   lines.push('');
   const headerOffers = projections
     .map((p) => `${p.offer.name} ${meta.annualCol} | ${p.offer.name} ${meta.assetCol}`)

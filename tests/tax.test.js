@@ -140,11 +140,11 @@ describe('中国个税与五险一金核心计算', () => {
     assert.ok(fin.warnings.some((w) => w.type === 'overload'));
   });
 
-  it('未来多年涨薪与累计总资产推演：0% 涨薪、签字费仅计首年、每3年复利与反超验证', () => {
+  it('未来多年涨薪与累计薪资推演：0 涨薪、签字费仅计首年、每3年线性固定增量与反超验证', () => {
     const baseWithSignOn = createDefaultOffer({
       baseSalary: 20000,
       signOnBonus: 30000,
-      raiseRatePer3Years: 0,
+      raiseAmountPer3Years: 0,
     });
     const flatProj = projectOfferGrowth(baseWithSignOn, { years: 5 });
     assert.equal(flatProj.timeline.length, 5);
@@ -155,28 +155,31 @@ describe('中国个税与五险一金核心计算', () => {
     assert.equal(flatProj.timeline[4].cumulativeGrossTotal, 268800 * 5 + 30000);
     assert.equal(flatProj.timeline[4].cumulativeGrossCash, 240000 * 5 + 30000);
 
-    // 每3年涨薪15%：第4年税前收入精确为第1年（无签字费）的 1.15 倍，第7年为 1.3225 倍
+    // 每3年固定涨薪 60,000（每年 +20,000 线性增量，非指数复利）：
+    // 第1年 268800，第4年 +60000=328800，第7年 +120000=388800，第10年 +180000=448800
     const growthOffer = createDefaultOffer({
       baseSalary: 20000,
-      raiseRatePer3Years: 15,
+      raiseAmountPer3Years: 60000,
       monthlyLivingCost: 5000,
     });
     const growthProj = projectOfferGrowth(growthOffer, { years: 10 });
+    assert.equal(growthProj.annualRaiseAmount, 20000);
     assert.equal(growthProj.timeline[0].grossTotalPackage, 268800);
-    assert.ok(Math.abs(growthProj.timeline[3].grossTotalPackage - 268800 * 1.15) < 1);
-    assert.ok(Math.abs(growthProj.timeline[6].grossTotalPackage - 268800 * 1.15 * 1.15) < 1);
+    assert.ok(Math.abs(growthProj.timeline[3].grossTotalPackage - 328800) < 1);
+    assert.ok(Math.abs(growthProj.timeline[6].grossTotalPackage - 388800) < 1);
+    assert.ok(Math.abs(growthProj.timeline[9].grossTotalPackage - 448800) < 1);
     assert.equal(
       Math.round(growthProj.finalYear.cumulativeNetTotal - growthProj.finalYear.cumulativeNetAssets),
       5000 * 12 * 10
     );
 
-    // 起薪低但每3年+30% 的 Offer 在 15 年周期内累计总资产反超起薪高但每3年+3% 的 Offer
+    // 起薪低但每3年+90,000 的 Offer 在 15 年周期内累计薪资反超起薪高但每3年+10,000 的 Offer
     const lowStartHighGrowth = projectOfferGrowth(
-      createDefaultOffer({ baseSalary: 18000, housingBase: 18000, pensionBase: 18000, medicalBase: 18000, maternityBase: 18000, unemploymentBase: 18000, raiseRatePer3Years: 30 }),
+      createDefaultOffer({ baseSalary: 18000, housingBase: 18000, pensionBase: 18000, medicalBase: 18000, maternityBase: 18000, unemploymentBase: 18000, raiseAmountPer3Years: 90000 }),
       { years: 15 }
     );
     const highStartLowGrowth = projectOfferGrowth(
-      createDefaultOffer({ baseSalary: 24000, housingBase: 24000, pensionBase: 24000, medicalBase: 24000, maternityBase: 24000, unemploymentBase: 24000, raiseRatePer3Years: 3 }),
+      createDefaultOffer({ baseSalary: 24000, housingBase: 24000, pensionBase: 24000, medicalBase: 24000, maternityBase: 24000, unemploymentBase: 24000, raiseAmountPer3Years: 10000 }),
       { years: 15 }
     );
     assert.ok(lowStartHighGrowth.year1.cumulativeNetTotal < highStartLowGrowth.year1.cumulativeNetTotal);
@@ -184,8 +187,8 @@ describe('中国个税与五险一金核心计算', () => {
   });
 
   it('多年走势 SVG 图为每一年渲染数据节点、热区列与逐年数值微标签', () => {
-    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseRatePer3Years: 25 });
-    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseRatePer3Years: 10 });
+    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseAmountPer3Years: 60000 });
+    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseAmountPer3Years: 20000 });
     const html = renderGrowthProjectionChart([
       { offer: o1, colorIndex: 0, projection: projectOfferGrowth(o1, { years: 10 }) },
       { offer: o2, colorIndex: 1, projection: projectOfferGrowth(o2, { years: 10 }) },
@@ -197,6 +200,8 @@ describe('中国个税与五险一金核心计算', () => {
     }
     assert.ok(html.includes('svg-data-label'), '10年以内应直接渲染逐年数据标签');
     assert.ok(html.includes('growthHoverReadout'), '应包含悬停/点击联动读数条');
+    assert.ok(html.includes('累计税后薪资'));
+    assert.equal(html.includes('资产'), false);
 
     const preTaxHtml = renderGrowthProjectionChart(
       [
@@ -206,6 +211,7 @@ describe('中国个税与五险一金核心计算', () => {
       { growthTaxBasis: 'preTax' }
     );
     assert.ok(preTaxHtml.includes('税前总收入'));
-    assert.ok(preTaxHtml.includes('累计税前总收入'));
+    assert.ok(preTaxHtml.includes('累计税前薪资'));
+    assert.equal(preTaxHtml.includes('资产'), false);
   });
 });

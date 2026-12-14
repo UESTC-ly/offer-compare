@@ -517,8 +517,18 @@ function buildGrowthLineSvg({ seriesList, years, title, yUnit, formatValue, aria
   `;
 }
 
+function formatRaiseShort(amount) {
+  const num = Number(amount) || 0;
+  if (num <= 0) return '0';
+  if (num >= 10000) {
+    const wan = num / 10000;
+    return Number.isInteger(wan) ? `${wan}万` : `${wan.toFixed(1)}万`;
+  }
+  return `¥${Math.round(num).toLocaleString('zh-CN')}`;
+}
+
 /**
- * 4. 未来 N 年年薪与累计总资产走势双图（原生 SVG，含逐年数值、悬停/点击联动读数）
+ * 4. 未来 N 年年薪与累计薪资走势双图（原生 SVG，含逐年数值、悬停/点击联动读数）
  */
 export function renderGrowthProjectionChart(projections, options = {}) {
   if (!Array.isArray(projections) || projections.length === 0) {
@@ -557,10 +567,10 @@ export function renderGrowthProjectionChart(projections, options = {}) {
     : `未来 ${years} 年税后年收入(含公积金)走势（单位：万）`;
 
   const assetTitle = isPreTax
-    ? `未来 ${years} 年累计税前总收入(含公司公积金)（单位：万）`
+    ? `未来 ${years} 年累计税前薪资(含公司公积金)（单位：万）`
     : useLivingCost
-      ? `未来 ${years} 年扣生活成本累计净资产（单位：万）`
-      : `未来 ${years} 年累计总资产(含双边公积金)（单位：万）`;
+      ? `未来 ${years} 年扣生活成本累计净薪资（单位：万）`
+      : `未来 ${years} 年累计税后薪资(含双边公积金)（单位：万）`;
 
   const annualSvg = buildGrowthLineSvg({
     seriesList: annualSeries,
@@ -577,7 +587,7 @@ export function renderGrowthProjectionChart(projections, options = {}) {
     title: assetTitle,
     yUnit: 'w',
     formatValue: formatWan2,
-    ariaLabel: isPreTax ? '未来多年累计税前总收入走势图' : '未来多年累计总资产走势图',
+    ariaLabel: isPreTax ? '未来多年累计税前薪资走势图' : '未来多年累计税后薪资走势图',
   });
 
   const legend = projections
@@ -588,12 +598,12 @@ export function renderGrowthProjectionChart(projections, options = {}) {
         : useLivingCost
           ? entry.projection.finalYear.cumulativeNetAssets
           : entry.projection.finalYear.cumulativeNetTotal;
-      const sumTag = isPreTax ? '税前累计' : '累计';
-      return `<span class="legend-item"><i class="legend-dot" style="background:${color}"></i>${escapeXml(entry.offer.name)}（每3年+${entry.projection.raiseRatePer3Years}% · ${years}年${sumTag} ${formatWan2(finalAsset)}）</span>`;
+      const sumTag = isPreTax ? '累计税前薪资' : '累计薪资';
+      return `<span class="legend-item"><i class="legend-dot" style="background:${color}"></i>${escapeXml(entry.offer.name)}（每3年+${formatRaiseShort(entry.projection.raiseAmountPer3Years)} · ${years}年${sumTag} ${formatWan2(finalAsset)}）</span>`;
     })
     .join('');
 
-  const basisHint = isPreTax ? '税前年薪与税前累计收入' : '税后年薪与累计总资产';
+  const basisHint = isPreTax ? '税前年薪与累计税前薪资' : '税后年薪与累计薪资';
 
   return `
     <div class="svg-box">

@@ -153,15 +153,15 @@ describe('六维评分、权重归一化与推荐反转测试', () => {
     assert.equal(closeEval.confidenceTier, '势均力敌');
   });
 
-  it('调高「平均每3年调薪」与推演周期时，综合决策评分与胜出者实时联动变化', () => {
-    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseRatePer3Years: 60 });
-    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseRatePer3Years: 15 });
+  it('调高「平均每3年涨薪」与推演周期时，综合决策评分与胜出者实时联动变化', () => {
+    const o1 = createDefaultOffer({ id: 'o1', name: 'Offer 1', raiseAmountPer3Years: 120000 });
+    const o2 = createDefaultOffer({ id: 'o2', name: 'Offer 2', raiseAmountPer3Years: 30000 });
 
-    // 仅按首年评分时，两者首年完全一致（不计入调薪）
+    // 仅按首年评分时，两者首年完全一致（不计入未来涨薪）
     const yr1Eval = evaluateOffers([o1, o2], { projectionYears: 1 });
     assert.equal(yr1Eval.offers[0].totalScore, yr1Eval.offers[1].totalScore);
 
-    // 计入 3 年及以上推演后，高调薪 Offer 1 的税后收益、年均时薪与综合评分均领先
+    // 计入 3 年及以上推演后，高涨薪 Offer 1 的累计薪资、年均时薪与综合评分均领先
     const yr3Eval = evaluateOffers([o1, o2], { projectionYears: 3 });
     assert.ok(yr3Eval.offers[0].dimensionScores.income > yr3Eval.offers[1].dimensionScores.income);
     assert.ok(yr3Eval.offers[0].dimensionScores.hourly > yr3Eval.offers[1].dimensionScores.hourly);
@@ -178,7 +178,7 @@ describe('六维评分、权重归一化与推荐反转测试', () => {
       medicalBase: 24000,
       maternityBase: 24000,
       unemploymentBase: 24000,
-      raiseRatePer3Years: 3,
+      raiseAmountPer3Years: 10000,
     });
     const fastLowStart = createDefaultOffer({
       id: 'fast',
@@ -189,7 +189,7 @@ describe('六维评分、权重归一化与推荐反转测试', () => {
       medicalBase: 18000,
       maternityBase: 18000,
       unemploymentBase: 18000,
-      raiseRatePer3Years: 30,
+      raiseAmountPer3Years: 90000,
     });
     assert.equal(evaluateOffers([slowHighStart, fastLowStart], { projectionYears: 1 }).winner.offer.id, 'slow');
     assert.equal(evaluateOffers([slowHighStart, fastLowStart], { projectionYears: 10 }).winner.offer.id, 'fast');

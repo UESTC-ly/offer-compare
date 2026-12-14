@@ -21,7 +21,7 @@ export function createDefaultOffer(overrides = {}) {
     cityKey: '',
     // 基本薪资
     baseSalary: 20000,
-    raiseRatePer3Years: 15,
+    raiseAmountPer3Years: 30000,
     // 公积金
     housingBase: 20000,
     housingPersonalRate: 12,

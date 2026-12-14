@@ -257,7 +257,7 @@ export function evaluateOffers(offers, options = {}) {
         const diff = winner.incomeMetric - runnerUp.incomeMetric;
         const metricLabel =
           scoringYears > 1
-            ? `${scoringYears}年${useLivingCost ? '扣消费累计净资产' : '累计总资产(含公积金)'}`
+            ? `${scoringYears}年${useLivingCost ? '扣消费累计净薪资' : '累计薪资(含公积金)'}`
             : useLivingCost
               ? '扣除生活成本年结余'
               : '年度综合净收益';
@@ -294,7 +294,7 @@ export function evaluateOffers(offers, options = {}) {
         const diff = runnerUp.incomeMetric - winner.incomeMetric;
         const metricLabel =
           scoringYears > 1
-            ? `${scoringYears}年${useLivingCost ? '扣消费累计净资产' : '累计总资产'}`
+            ? `${scoringYears}年${useLivingCost ? '扣消费累计净薪资' : '累计薪资'}`
             : useLivingCost
               ? '年净结余'
               : '年度综合净收益';

@@ -369,7 +369,7 @@ export function calculateOfferFinancials(offer, options = {}) {
 }
 
 /**
- * 基于「平均每3年调薪比例」推演未来 N 年的逐年税后年收入与累计总资产
+ * 基于「平均每3年涨薪金额（线性增长）」推演未来 N 年的逐年年薪与累计薪资
  * @param {object} offer
  * @param {{ years?: number, equityTaxMode?: 'separate' | 'combined' }} options
  */
@@ -378,9 +378,11 @@ export function projectOfferGrowth(offer, options = {}) {
   const years = Number.isFinite(rawYears) ? Math.min(30, Math.max(1, rawYears)) : 10;
   const equityTaxMode = options.equityTaxMode === 'combined' ? 'combined' : 'separate';
 
-  const raiseRatePer3Years = toNonNegative(offer.raiseRatePer3Years, 0);
-  const r = raiseRatePer3Years / 100;
-  const annualizedRaiseRate = round2((Math.pow(1 + r, 1 / 3) - 1) * 100);
+  const raiseAmountPer3Years = toNonNegative(offer.raiseAmountPer3Years, 0);
+  const annualRaiseAmount = round2(raiseAmountPer3Years / 3);
+
+  const steadyBaseFin = calculateOfferFinancials({ ...offer, signOnBonus: 0 }, { equityTaxMode });
+  const scalableGross0 = Math.max(0, steadyBaseFin.grossTotalPackage - steadyBaseFin.annualAllowance);
 
   const timeline = [];
   let cumulativeGrossCash = 0;
@@ -391,20 +393,29 @@ export function projectOfferGrowth(offer, options = {}) {
   let cumulativeNetAssets = 0;
 
   for (let year = 1; year <= years; year += 1) {
-    const multiplier = Math.pow(1 + r, (year - 1) / 3);
-    const yearOffer = {
-      ...offer,
-      baseSalary: toNonNegative(offer.baseSalary, 0) * multiplier,
-      housingBase: toNonNegative(offer.housingBase, 0) * multiplier,
-      pensionBase: toNonNegative(offer.pensionBase, 0) * multiplier,
-      medicalBase: toNonNegative(offer.medicalBase, 0) * multiplier,
-      maternityBase: toNonNegative(offer.maternityBase, 0) * multiplier,
-      unemploymentBase: toNonNegative(offer.unemploymentBase, 0) * multiplier,
-      bonusSeparate: toNonNegative(offer.bonusSeparate, 0) * multiplier,
-      bonusCombined: toNonNegative(offer.bonusCombined, 0) * multiplier,
-      equityBuyback: toNonNegative(offer.equityBuyback, 0) * multiplier,
-      signOnBonus: year === 1 ? toNonNegative(offer.signOnBonus, 0) : 0,
-    };
+    const addedAnnual = raiseAmountPer3Years * ((year - 1) / 3);
+    const linearScale = scalableGross0 > 0 ? (scalableGross0 + addedAnnual) / scalableGross0 : 1;
+
+    const yearOffer =
+      scalableGross0 > 0
+        ? {
+            ...offer,
+            baseSalary: toNonNegative(offer.baseSalary, 0) * linearScale,
+            housingBase: toNonNegative(offer.housingBase, 0) * linearScale,
+            pensionBase: toNonNegative(offer.pensionBase, 0) * linearScale,
+            medicalBase: toNonNegative(offer.medicalBase, 0) * linearScale,
+            maternityBase: toNonNegative(offer.maternityBase, 0) * linearScale,
+            unemploymentBase: toNonNegative(offer.unemploymentBase, 0) * linearScale,
+            bonusSeparate: toNonNegative(offer.bonusSeparate, 0) * linearScale,
+            bonusCombined: toNonNegative(offer.bonusCombined, 0) * linearScale,
+            equityBuyback: toNonNegative(offer.equityBuyback, 0) * linearScale,
+            signOnBonus: year === 1 ? toNonNegative(offer.signOnBonus, 0) : 0,
+          }
+        : {
+            ...offer,
+            baseSalary: addedAnnual / 12,
+            signOnBonus: year === 1 ? toNonNegative(offer.signOnBonus, 0) : 0,
+          };
 
     const fin = calculateOfferFinancials(yearOffer, { equityTaxMode });
     cumulativeGrossCash = round2(cumulativeGrossCash + fin.grossAnnualCash);
@@ -416,7 +427,7 @@ export function projectOfferGrowth(offer, options = {}) {
 
     timeline.push({
       year,
-      multiplier: Math.round((multiplier + Number.EPSILON) * 10000) / 10000,
+      multiplier: Math.round((linearScale + Number.EPSILON) * 10000) / 10000,
       grossAnnualCash: fin.grossAnnualCash,
       grossTotalPackage: fin.grossTotalPackage,
       annualAfterTaxCash: fin.annualAfterTaxCash,
@@ -435,8 +446,8 @@ export function projectOfferGrowth(offer, options = {}) {
 
   return {
     years,
-    raiseRatePer3Years,
-    annualizedRaiseRate,
+    raiseAmountPer3Years,
+    annualRaiseAmount,
     timeline,
     year1: timeline[0],
     finalYear: timeline[timeline.length - 1],
