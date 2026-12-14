@@ -9,7 +9,7 @@
     type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Cpath d='M16 42h8V26h-8v16zm12 0h8V18h-8v24zm12 0h8V32h-8v10z' fill='%23ffffff'/%3E%3C/svg%3E"
   />
-  <link rel="stylesheet" href="./styles/main.css?v=20261214" />
+  <link rel="stylesheet" href="./styles/main.css?v=20261214b" />
 </head>
 <body>
   <header class="topbar">
@@ -49,7 +49,9 @@
             导入 JSON
             <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
           </label>
+          <button type="button" class="btn btn-secondary" id="saveDefaultBtn" title="将当前 Offer 与配置保存为本浏览器默认模板（仅存本地）">存为我的默认</button>
           <button type="button" class="btn btn-ghost" id="resetBtn">重置默认</button>
+          <button type="button" class="btn btn-ghost" id="clearDefaultBtn" hidden title="清除已保存的个人默认并还原空白模板">恢复初始空白</button>
         </div>
       </div>
     </div>
@@ -172,6 +174,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./src/app.js?v=20261214"></script>
+  <script type="module" src="./src/app.js?v=20261214b"></script>
 </body>
 </html>

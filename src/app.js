@@ -2,23 +2,24 @@ import {
   DIMENSIONS,
   WEIGHT_PRESETS,
   evaluateOffers,
-} from './scoring.js?v=20261214';
+} from './scoring.js?v=20261214b';
 import {
   CITY_PRESETS,
   OFFER_COLORS,
   SCHEDULE_PRESETS,
   createDefaultOffer,
   createInitialOffers,
-} from './presets.js?v=20261214';
+} from './presets.js?v=20261214b';
 import {
   renderCompStackChart,
   renderEfficiencyChart,
   renderGrowthProjectionChart,
   renderRadarChart,
-} from './charts.js?v=20261214';
-import { projectOfferGrowth } from './tax.js?v=20261214';
+} from './charts.js?v=20261214b';
+import { projectOfferGrowth } from './tax.js?v=20261214b';
 
 const STORAGE_KEY = 'offer-compare-state-v2';
+const USER_DEFAULT_KEY = 'offer-compare-user-default-v1';
 
 function clampProjectionYears(val) {
   const num = Math.round(Number(val));
@@ -39,36 +40,68 @@ function createInitialState() {
   };
 }
 
+function normalizeLoadedState(parsed) {
+  if (!parsed || !Array.isArray(parsed.offers) || parsed.offers.length === 0) {
+    return null;
+  }
+  const base = createInitialState();
+  return {
+    ...base,
+    weightPresetKey: parsed.weightPresetKey || 'custom',
+    weights: { ...base.weights, ...(parsed.weights || {}) },
+    equityTaxMode: parsed.equityTaxMode === 'combined' ? 'combined' : 'separate',
+    useLivingCost: Boolean(parsed.useLivingCost),
+    useGrowthInScore:
+      parsed.useGrowthInScore !== undefined ? Boolean(parsed.useGrowthInScore) : true,
+    growthTaxBasis: parsed.growthTaxBasis === 'preTax' ? 'preTax' : 'afterTax',
+    projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
+    offers: parsed.offers.map((o, idx) =>
+      createDefaultOffer({
+        ...o,
+        id: o.id || `offer-restored-${idx + 1}`,
+        name: o.name || `Offer ${idx + 1}`,
+      })
+    ),
+  };
+}
+
+function loadUserDefaultState() {
+  try {
+    const raw = localStorage.getItem(USER_DEFAULT_KEY);
+    if (!raw) return null;
+    return normalizeLoadedState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveUserDefaultState(snapshot) {
+  try {
+    localStorage.setItem(USER_DEFAULT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // 忽略无痕模式或存储受限错误
+  }
+}
+
+function clearUserDefaultState() {
+  try {
+    localStorage.removeItem(USER_DEFAULT_KEY);
+  } catch {
+    // 忽略无痕模式或存储受限错误
+  }
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.offers) || parsed.offers.length === 0) {
-      return createInitialState();
+    if (raw) {
+      const normalized = normalizeLoadedState(JSON.parse(raw));
+      if (normalized) return normalized;
     }
-    const base = createInitialState();
-    return {
-      ...base,
-      weightPresetKey: parsed.weightPresetKey || 'custom',
-      weights: { ...base.weights, ...(parsed.weights || {}) },
-      equityTaxMode: parsed.equityTaxMode === 'combined' ? 'combined' : 'separate',
-      useLivingCost: Boolean(parsed.useLivingCost),
-      useGrowthInScore:
-        parsed.useGrowthInScore !== undefined ? Boolean(parsed.useGrowthInScore) : true,
-      growthTaxBasis: parsed.growthTaxBasis === 'preTax' ? 'preTax' : 'afterTax',
-      projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
-      offers: parsed.offers.map((o, idx) =>
-        createDefaultOffer({
-          ...o,
-          id: o.id || `offer-restored-${idx + 1}`,
-          name: o.name || `Offer ${idx + 1}`,
-        })
-      ),
-    };
   } catch {
-    return createInitialState();
+    // 忽略损坏数据，回退到个人默认或空白初始模板
   }
+  return loadUserDefaultState() || createInitialState();
 }
 
 let state = loadState();
@@ -142,6 +175,15 @@ function renderToolbar() {
   const livingToggle = document.getElementById('useLivingCostToggle');
   if (livingToggle) {
     livingToggle.checked = state.useLivingCost;
+  }
+  const hasUserDefault = Boolean(loadUserDefaultState());
+  const resetBtn = document.getElementById('resetBtn');
+  if (resetBtn) {
+    resetBtn.textContent = hasUserDefault ? '恢复我的默认' : '重置默认';
+  }
+  const clearDefaultBtn = document.getElementById('clearDefaultBtn');
+  if (clearDefaultBtn) {
+    clearDefaultBtn.hidden = !hasUserDefault;
   }
 }
 
@@ -1192,12 +1234,36 @@ function bindEvents() {
     showToast(`已添加 ${newOffer.name}`);
   });
 
-  // 重置默认
+  // 存为我的默认（仅存本地浏览器）
+  document.getElementById('saveDefaultBtn')?.addEventListener('click', () => {
+    saveUserDefaultState(state);
+    renderToolbar();
+    showToast('已存为我的默认模板（仅保存在当前浏览器本地）');
+  });
+
+  // 恢复我的默认 / 重置默认
   document.getElementById('resetBtn')?.addEventListener('click', () => {
+    const userDefault = loadUserDefaultState();
+    if (userDefault) {
+      state = userDefault;
+      saveState();
+      fullRender();
+      showToast('已恢复为你保存的默认 Offer 配置');
+      return;
+    }
     state = createInitialState();
     saveState();
     fullRender();
     showToast('已重置为默认空白对比（Offer 1 / Offer 2）');
+  });
+
+  // 清除个人默认并恢复初始空白
+  document.getElementById('clearDefaultBtn')?.addEventListener('click', () => {
+    clearUserDefaultState();
+    state = createInitialState();
+    saveState();
+    fullRender();
+    showToast('已清除个人默认并恢复初始空白模板');
   });
 
   // 导出 Markdown
