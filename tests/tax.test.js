@@ -151,6 +151,9 @@ describe('中国个税与五险一金核心计算', () => {
     assert.ok(flatProj.timeline[0].annualNetTotal > flatProj.timeline[1].annualNetTotal);
     assert.equal(flatProj.timeline[1].annualNetTotal, 233520);
     assert.equal(flatProj.timeline[4].annualNetTotal, 233520);
+    assert.equal(flatProj.timeline[0].cumulativeGrossTotal, 268800 + 30000);
+    assert.equal(flatProj.timeline[4].cumulativeGrossTotal, 268800 * 5 + 30000);
+    assert.equal(flatProj.timeline[4].cumulativeGrossCash, 240000 * 5 + 30000);
 
     // 每3年涨薪15%：第4年税前收入精确为第1年（无签字费）的 1.15 倍，第7年为 1.3225 倍
     const growthOffer = createDefaultOffer({
@@ -194,5 +197,15 @@ describe('中国个税与五险一金核心计算', () => {
     }
     assert.ok(html.includes('svg-data-label'), '10年以内应直接渲染逐年数据标签');
     assert.ok(html.includes('growthHoverReadout'), '应包含悬停/点击联动读数条');
+
+    const preTaxHtml = renderGrowthProjectionChart(
+      [
+        { offer: o1, colorIndex: 0, projection: projectOfferGrowth(o1, { years: 10 }) },
+        { offer: o2, colorIndex: 1, projection: projectOfferGrowth(o2, { years: 10 }) },
+      ],
+      { growthTaxBasis: 'preTax' }
+    );
+    assert.ok(preTaxHtml.includes('税前总收入'));
+    assert.ok(preTaxHtml.includes('累计税前总收入'));
   });
 });

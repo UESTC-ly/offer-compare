@@ -2,21 +2,21 @@ import {
   DIMENSIONS,
   WEIGHT_PRESETS,
   evaluateOffers,
-} from './scoring.js';
+} from './scoring.js?v=20261214';
 import {
   CITY_PRESETS,
   OFFER_COLORS,
   SCHEDULE_PRESETS,
   createDefaultOffer,
   createInitialOffers,
-} from './presets.js';
+} from './presets.js?v=20261214';
 import {
   renderCompStackChart,
   renderEfficiencyChart,
   renderGrowthProjectionChart,
   renderRadarChart,
-} from './charts.js';
-import { projectOfferGrowth } from './tax.js';
+} from './charts.js?v=20261214';
+import { projectOfferGrowth } from './tax.js?v=20261214';
 
 const STORAGE_KEY = 'offer-compare-state-v2';
 
@@ -33,6 +33,7 @@ function createInitialState() {
     equityTaxMode: 'separate',
     useLivingCost: false,
     useGrowthInScore: true,
+    growthTaxBasis: 'afterTax',
     projectionYears: 10,
     offers: createInitialOffers(),
   };
@@ -55,6 +56,7 @@ function loadState() {
       useLivingCost: Boolean(parsed.useLivingCost),
       useGrowthInScore:
         parsed.useGrowthInScore !== undefined ? Boolean(parsed.useGrowthInScore) : true,
+      growthTaxBasis: parsed.growthTaxBasis === 'preTax' ? 'preTax' : 'afterTax',
       projectionYears: clampProjectionYears(parsed.projectionYears ?? 10),
       offers: parsed.offers.map((o, idx) =>
         createDefaultOffer({
@@ -402,21 +404,47 @@ function getOfferProjections(evaluation) {
   }));
 }
 
+function getGrowthBasisMeta() {
+  if (state.growthTaxBasis === 'preTax') {
+    return {
+      isPreTax: true,
+      annualKey: 'grossTotalPackage',
+      assetKey: 'cumulativeGrossTotal',
+      annualCol: '税前年薪',
+      assetCol: '税前累计',
+      annualCard: '税前年薪(含公司公积金)',
+      assetCard: '累计税前总收入',
+      bannerAsset: '累计税前总收入（含公司公积金）',
+      basisHint: '税前年薪与税前累计收入',
+    };
+  }
+  return {
+    isPreTax: false,
+    annualKey: 'annualNetTotal',
+    assetKey: state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal',
+    annualCol: '税后年薪',
+    assetCol: '累计资产',
+    annualCard: '税后年薪(含公积金)',
+    assetCard: state.useLivingCost ? '扣消费净资产' : '累计总资产',
+    bannerAsset: state.useLivingCost ? '扣生活成本累计净资产' : '累计总资产（含双边公积金）',
+    basisHint: '税后年薪与累计总资产',
+  };
+}
+
 function buildCardProjectionSummaryMarkup(projection, isDetailsOpen = false) {
   const years = projection.years;
-  const finalAnnual = projection.finalYear.annualNetTotal;
-  const finalAssets = state.useLivingCost
-    ? projection.finalYear.cumulativeNetAssets
-    : projection.finalYear.cumulativeNetTotal;
-  const assetLabel = state.useLivingCost ? `${years} 年扣消费净资产` : `${years} 年累计总资产`;
+  const meta = getGrowthBasisMeta();
+  const finalAnnual = projection.finalYear[meta.annualKey];
+  const finalAssets = projection.finalYear[meta.assetKey];
 
   const yearlyRows = projection.timeline
     .map((t) => {
-      const assetVal = state.useLivingCost ? t.cumulativeNetAssets : t.cumulativeNetTotal;
+      const annualVal = t[meta.annualKey];
+      const assetVal = t[meta.assetKey];
       return `
         <div class="mini-yearly-row">
           <span class="mini-yearly-yr">第 ${t.year} 年</span>
-          <span class="mini-yearly-val tabular">年薪 ${formatMoney(t.annualNetTotal)}</span>
+          <span class="mini-yearly-val tabular">${meta.isPreTax ? '税前' : '年薪'} ${formatMoney(annualVal)}</span>
           <span class="mini-yearly-asset tabular">累计 ${formatMoney(assetVal)}</span>
         </div>
       `;
@@ -426,16 +454,16 @@ function buildCardProjectionSummaryMarkup(projection, isDetailsOpen = false) {
   return `
     <div class="projection-mini-kpis">
       <div class="projection-mini-kpi">
-        <div class="extra-kpi-label">第 ${years} 年税后年薪(含公积金)</div>
+        <div class="extra-kpi-label">第 ${years} 年${escapeHtml(meta.annualCard)}</div>
         <div class="extra-kpi-val tabular">${formatMoney(finalAnnual)}</div>
       </div>
       <div class="projection-mini-kpi">
-        <div class="extra-kpi-label">${escapeHtml(assetLabel)}</div>
+        <div class="extra-kpi-label">${years} 年${escapeHtml(meta.assetCard)}</div>
         <div class="extra-kpi-val tabular">${formatMoney(finalAssets)}</div>
       </div>
     </div>
     <details class="mini-yearly-details" ${isDetailsOpen ? 'open' : ''}>
-      <summary>查看第 1–${years} 年逐年明细</summary>
+      <summary>查看第 1–${years} 年逐年明细（${meta.isPreTax ? '税前' : '税后'}）</summary>
       <div class="mini-yearly-list">
         ${yearlyRows}
       </div>
@@ -813,6 +841,7 @@ function updateGrowthChartInteraction(year) {
   const readout = document.getElementById('growthHoverReadout');
   if (!container || !readout) return;
 
+  const meta = getGrowthBasisMeta();
   const hoverLines = container.querySelectorAll('[data-hover-line]');
   const allDots = container.querySelectorAll('[data-dot-year]');
 
@@ -824,11 +853,10 @@ function updateGrowthChartInteraction(year) {
       dot.setAttribute('r', baseR);
     }
     const years = state.projectionYears;
-    readout.innerHTML = `将鼠标悬停或点击图表任意年份，查看对应年份的精确年薪与累计总资产（下方明细表同步列出第 1–${years} 年全部数值）`;
+    readout.innerHTML = `将鼠标悬停或点击图表任意年份，查看对应年份的精确${meta.basisHint}（下方明细表同步列出第 1–${years} 年全部数值）`;
     return;
   }
 
-  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
   const hitCol = container.querySelector(`[data-chart-year="${year}"]`);
   const xPos = hitCol?.getAttribute('data-x');
 
@@ -854,13 +882,13 @@ function updateGrowthChartInteraction(year) {
       return `
         <span class="readout-item">
           <i class="legend-dot" style="background:${color}"></i>
-          <strong>${escapeHtml(entry.offer.name)}</strong>：年薪 <strong class="tabular">${formatMoney(t.annualNetTotal)}</strong> · 累计 <strong class="tabular">${formatMoney(t[assetKey])}</strong>
+          <strong>${escapeHtml(entry.offer.name)}</strong>：${meta.annualCol} <strong class="tabular">${formatMoney(t[meta.annualKey])}</strong> · 累计 <strong class="tabular">${formatMoney(t[meta.assetKey])}</strong>
         </span>
       `;
     })
     .join('');
 
-  readout.innerHTML = `<span class="readout-year">第 ${year} 年</span>${itemsHtml}`;
+  readout.innerHTML = `<span class="readout-year">第 ${year} 年（${meta.isPreTax ? '税前' : '税后'}）</span>${itemsHtml}`;
 }
 
 function renderGrowthProjectionPanel(evaluation) {
@@ -868,10 +896,14 @@ function renderGrowthProjectionPanel(evaluation) {
   latestProjections = projections;
   const years = state.projectionYears;
   if (pinnedChartYear && pinnedChartYear > years) pinnedChartYear = years;
-  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
-  const assetLabel = state.useLivingCost ? '扣生活成本累计净资产' : '累计总资产（含双边公积金）';
+  const meta = getGrowthBasisMeta();
+  const { annualKey, assetKey, bannerAsset: assetLabel } = meta;
 
-  // 更新年限按钮激活态与输入框（不抢占焦点）
+  // 更新税前/税后切换与年限按钮激活态及输入框（不抢占焦点）
+  const basisPills = document.querySelectorAll('[data-growth-basis]');
+  for (const btn of basisPills) {
+    btn.classList.toggle('is-active', btn.dataset.growthBasis === state.growthTaxBasis);
+  }
   const pills = document.querySelectorAll('[data-horizon-years]');
   for (const btn of pills) {
     btn.classList.toggle('is-active', Number(btn.dataset.horizonYears) === years);
@@ -908,7 +940,7 @@ function renderGrowthProjectionPanel(evaluation) {
     const endAsset = leaderEnd.projection.finalYear[assetKey];
 
     if (projections.length === 1) {
-      banner.innerHTML = `按每 3 年调薪 <strong>+${leaderEnd.projection.raiseRatePer3Years}%</strong> 推演：第 <strong>${years}</strong> 年税后年收入将达 <strong class="tabular">${formatMoney(leaderEnd.projection.finalYear.annualNetTotal)}</strong>，${years} 年${assetLabel}约 <strong class="tabular">${formatMoney(endAsset)}</strong>。`;
+      banner.innerHTML = `按每 3 年调薪 <strong>+${leaderEnd.projection.raiseRatePer3Years}%</strong> 推演：第 <strong>${years}</strong> 年${meta.annualCol}将达 <strong class="tabular">${formatMoney(leaderEnd.projection.finalYear[annualKey])}</strong>，${years} 年${assetLabel}约 <strong class="tabular">${formatMoney(endAsset)}</strong>。`;
     } else {
       const runnerEnd = sortedEnd[1];
       const gap = endAsset - runnerEnd.projection.finalYear[assetKey];
@@ -936,6 +968,7 @@ function renderGrowthProjectionPanel(evaluation) {
   if (chartHost) {
     chartHost.innerHTML = renderGrowthProjectionChart(projections, {
       useLivingCost: state.useLivingCost,
+      growthTaxBasis: state.growthTaxBasis,
     });
     if (pinnedChartYear) {
       updateGrowthChartInteraction(pinnedChartYear);
@@ -949,26 +982,26 @@ function renderGrowthProjectionPanel(evaluation) {
     const headCols = projections
       .map(
         (p) =>
-          `<th>${escapeHtml(p.offer.name)} 税后年薪</th><th>${escapeHtml(p.offer.name)} 累计资产</th>`
+          `<th>${escapeHtml(p.offer.name)} ${meta.annualCol}</th><th>${escapeHtml(p.offer.name)} ${meta.assetCol}</th>`
       )
       .join('');
 
     const rowsHtml = allYears
       .map((yr) => {
         const entries = projections.map((p) => p.projection.timeline[yr - 1]);
-        const maxAnnual = Math.max(...entries.map((e) => e.annualNetTotal));
+        const maxAnnual = Math.max(...entries.map((e) => e[annualKey]));
         const maxAsset = Math.max(...entries.map((e) => e[assetKey]));
-        const allAnnualEqual = entries.every((e) => Math.abs(e.annualNetTotal - maxAnnual) < 1);
+        const allAnnualEqual = entries.every((e) => Math.abs(e[annualKey] - maxAnnual) < 1);
         const allAssetEqual = entries.every((e) => Math.abs(e[assetKey] - maxAsset) < 1);
 
         const cells = entries
           .map((e) => {
             const bestAnn =
-              entries.length > 1 && !allAnnualEqual && Math.abs(e.annualNetTotal - maxAnnual) < 1;
+              entries.length > 1 && !allAnnualEqual && Math.abs(e[annualKey] - maxAnnual) < 1;
             const bestAst =
               entries.length > 1 && !allAssetEqual && Math.abs(e[assetKey] - maxAsset) < 1;
             return `
-              <td class="tabular ${bestAnn ? 'is-best' : ''}">${formatMoney(e.annualNetTotal)}</td>
+              <td class="tabular ${bestAnn ? 'is-best' : ''}">${formatMoney(e[annualKey])}</td>
               <td class="tabular ${bestAst ? 'is-best' : ''}">${formatMoney(e[assetKey])}</td>
             `;
           })
@@ -1094,11 +1127,11 @@ function buildMarkdownReport(evaluation) {
   }
   lines.push('');
   const projections = getOfferProjections(evaluation);
-  const assetKey = state.useLivingCost ? 'cumulativeNetAssets' : 'cumulativeNetTotal';
-  lines.push(`## 未来 ${state.projectionYears} 年逐年年薪与累计总资产推演`);
+  const meta = getGrowthBasisMeta();
+  lines.push(`## 未来 ${state.projectionYears} 年逐年年薪与累计总资产推演（${meta.isPreTax ? '税前' : '税后'}口径）`);
   lines.push('');
   const headerOffers = projections
-    .map((p) => `${p.offer.name} 税后年薪 | ${p.offer.name} 累计资产`)
+    .map((p) => `${p.offer.name} ${meta.annualCol} | ${p.offer.name} ${meta.assetCol}`)
     .join(' | ');
   const alignCols = projections.map(() => '---: | ---:').join(' | ');
   lines.push(`| 年份 | ${headerOffers} |`);
@@ -1107,7 +1140,7 @@ function buildMarkdownReport(evaluation) {
     const cols = projections
       .map((p) => {
         const t = p.projection.timeline[yr - 1];
-        return `${formatMoney(t.annualNetTotal)} | ${formatMoney(t[assetKey])}`;
+        return `${formatMoney(t[meta.annualKey])} | ${formatMoney(t[meta.assetKey])}`;
       })
       .join(' | ');
     lines.push(`| 第 ${yr} 年 | ${cols} |`);
@@ -1212,6 +1245,15 @@ function bindEvents() {
     } finally {
       e.target.value = '';
     }
+  });
+
+  // 推演口径切换（税后 / 税前）
+  document.getElementById('growthBasisPills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-growth-basis]');
+    if (!btn) return;
+    state.growthTaxBasis = btn.dataset.growthBasis === 'preTax' ? 'preTax' : 'afterTax';
+    saveState();
+    updateComputedOutputs(getEvaluation());
   });
 
   // 推演年限快捷按钮与自定义输入

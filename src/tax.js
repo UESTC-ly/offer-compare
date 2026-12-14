@@ -383,6 +383,8 @@ export function projectOfferGrowth(offer, options = {}) {
   const annualizedRaiseRate = round2((Math.pow(1 + r, 1 / 3) - 1) * 100);
 
   const timeline = [];
+  let cumulativeGrossCash = 0;
+  let cumulativeGrossTotal = 0;
   let cumulativeNetTotal = 0;
   let cumulativeAfterTaxCash = 0;
   let cumulativeBilateralHousing = 0;
@@ -405,6 +407,8 @@ export function projectOfferGrowth(offer, options = {}) {
     };
 
     const fin = calculateOfferFinancials(yearOffer, { equityTaxMode });
+    cumulativeGrossCash = round2(cumulativeGrossCash + fin.grossAnnualCash);
+    cumulativeGrossTotal = round2(cumulativeGrossTotal + fin.grossTotalPackage);
     cumulativeNetTotal = round2(cumulativeNetTotal + fin.annualNetTotal);
     cumulativeAfterTaxCash = round2(cumulativeAfterTaxCash + fin.annualAfterTaxCash);
     cumulativeBilateralHousing = round2(cumulativeBilateralHousing + fin.annualBilateralHousing);
@@ -420,6 +424,8 @@ export function projectOfferGrowth(offer, options = {}) {
       annualNetTotal: fin.annualNetTotal,
       annualNetSavings: fin.annualNetSavings,
       totalTax: fin.totalTax,
+      cumulativeGrossCash,
+      cumulativeGrossTotal,
       cumulativeNetTotal,
       cumulativeAfterTaxCash,
       cumulativeBilateralHousing,

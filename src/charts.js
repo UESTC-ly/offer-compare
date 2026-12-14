@@ -525,7 +525,8 @@ export function renderGrowthProjectionChart(projections, options = {}) {
     return '<div class="chart-empty">暂无推演数据</div>';
   }
 
-  const useLivingCost = Boolean(options.useLivingCost);
+  const isPreTax = options.growthTaxBasis === 'preTax';
+  const useLivingCost = !isPreTax && Boolean(options.useLivingCost);
   const years = projections[0].projection.years;
   const formatWan2 = (val) => `${(val / 10000).toFixed(1)}万`;
 
@@ -534,7 +535,7 @@ export function renderGrowthProjectionChart(projections, options = {}) {
     color: getOfferColor(entry.colorIndex ?? idx),
     points: entry.projection.timeline.map((t) => ({
       year: t.year,
-      val: t.annualNetTotal,
+      val: isPreTax ? t.grossTotalPackage : t.annualNetTotal,
     })),
   }));
 
@@ -543,44 +544,61 @@ export function renderGrowthProjectionChart(projections, options = {}) {
     color: getOfferColor(entry.colorIndex ?? idx),
     points: entry.projection.timeline.map((t) => ({
       year: t.year,
-      val: useLivingCost ? t.cumulativeNetAssets : t.cumulativeNetTotal,
+      val: isPreTax
+        ? t.cumulativeGrossTotal
+        : useLivingCost
+          ? t.cumulativeNetAssets
+          : t.cumulativeNetTotal,
     })),
   }));
+
+  const annualTitle = isPreTax
+    ? `未来 ${years} 年税前总收入(含公司公积金)走势（单位：万）`
+    : `未来 ${years} 年税后年收入(含公积金)走势（单位：万）`;
+
+  const assetTitle = isPreTax
+    ? `未来 ${years} 年累计税前总收入(含公司公积金)（单位：万）`
+    : useLivingCost
+      ? `未来 ${years} 年扣生活成本累计净资产（单位：万）`
+      : `未来 ${years} 年累计总资产(含双边公积金)（单位：万）`;
 
   const annualSvg = buildGrowthLineSvg({
     seriesList: annualSeries,
     years,
-    title: `未来 ${years} 年税后年收入(含公积金)走势（单位：万）`,
+    title: annualTitle,
     yUnit: 'w',
     formatValue: formatWan2,
-    ariaLabel: '未来多年税后年收入走势图',
+    ariaLabel: isPreTax ? '未来多年税前总收入走势图' : '未来多年税后年收入走势图',
   });
 
   const assetSvg = buildGrowthLineSvg({
     seriesList: assetSeries,
     years,
-    title: useLivingCost
-      ? `未来 ${years} 年扣生活成本累计净资产（单位：万）`
-      : `未来 ${years} 年累计总资产(含双边公积金)（单位：万）`,
+    title: assetTitle,
     yUnit: 'w',
     formatValue: formatWan2,
-    ariaLabel: '未来多年累计总资产走势图',
+    ariaLabel: isPreTax ? '未来多年累计税前总收入走势图' : '未来多年累计总资产走势图',
   });
 
   const legend = projections
     .map((entry, idx) => {
       const color = getOfferColor(entry.colorIndex ?? idx);
-      const finalAsset = useLivingCost
-        ? entry.projection.finalYear.cumulativeNetAssets
-        : entry.projection.finalYear.cumulativeNetTotal;
-      return `<span class="legend-item"><i class="legend-dot" style="background:${color}"></i>${escapeXml(entry.offer.name)}（每3年+${entry.projection.raiseRatePer3Years}% · ${years}年累计 ${formatWan2(finalAsset)}）</span>`;
+      const finalAsset = isPreTax
+        ? entry.projection.finalYear.cumulativeGrossTotal
+        : useLivingCost
+          ? entry.projection.finalYear.cumulativeNetAssets
+          : entry.projection.finalYear.cumulativeNetTotal;
+      const sumTag = isPreTax ? '税前累计' : '累计';
+      return `<span class="legend-item"><i class="legend-dot" style="background:${color}"></i>${escapeXml(entry.offer.name)}（每3年+${entry.projection.raiseRatePer3Years}% · ${years}年${sumTag} ${formatWan2(finalAsset)}）</span>`;
     })
     .join('');
+
+  const basisHint = isPreTax ? '税前年薪与税前累计收入' : '税后年薪与累计总资产';
 
   return `
     <div class="svg-box">
       <div class="growth-hover-readout" id="growthHoverReadout" data-default-prompt="1">
-        将鼠标悬停或点击图表任意年份，查看对应年份的精确年薪与累计总资产（下方明细表同步列出第 1–${years} 年全部数值）
+        将鼠标悬停或点击图表任意年份，查看对应年份的精确${basisHint}（下方明细表同步列出第 1–${years} 年全部数值）
       </div>
       <div class="growth-charts-grid">
         ${annualSvg}

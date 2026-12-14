@@ -706,6 +706,27 @@ input[type="number"],
   min-width: 0;
 }
 
+.segmented-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.segmented-pills .preset-pill {
+  border-color: transparent;
+  background: transparent;
+  padding: 4px 12px;
+}
+
+.segmented-pills .preset-pill.is-active {
+  background: var(--primary);
+  color: #fff;
+}
+
 .horizon-input-wrap input {
   width: 48px;
   border: none;
@@ -1342,6 +1363,10 @@ input[type="range"] {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  paint-order: stroke;
+  stroke: #f8fafc;
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 
 .svg-hover-line {
