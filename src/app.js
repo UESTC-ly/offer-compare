@@ -2,21 +2,21 @@ import {
   DIMENSIONS,
   WEIGHT_PRESETS,
   evaluateOffers,
-} from './scoring.js?v=20261214c';
+} from './scoring.js?v=20261214d';
 import {
   CITY_PRESETS,
   OFFER_COLORS,
   SCHEDULE_PRESETS,
   createDefaultOffer,
   createInitialOffers,
-} from './presets.js?v=20261214c';
+} from './presets.js?v=20261214d';
 import {
   renderCompStackChart,
   renderEfficiencyChart,
   renderGrowthProjectionChart,
   renderRadarChart,
-} from './charts.js?v=20261214c';
-import { projectOfferGrowth } from './tax.js?v=20261214c';
+} from './charts.js?v=20261214d';
+import { projectOfferGrowth } from './tax.js?v=20261214d';
 
 const STORAGE_KEY = 'offer-compare-state-v2';
 const USER_DEFAULT_KEY = 'offer-compare-user-default-v1';
@@ -626,10 +626,10 @@ function renderOfferCards(evaluation) {
         <section class="projection-mini-box">
           <div class="projection-mini-head">
             <h3 class="sub-panel-title">未来涨薪与累计薪资预期</h3>
-            <span class="annualized-hint tabular" data-annualized-hint="${o.id}">折合每年 +${formatMoney(projection.annualRaiseAmount)}</span>
+            <span class="annualized-hint tabular" data-annualized-hint="${o.id}">年均涨 +${formatMoney(projection.annualRaiseAmount)}</span>
           </div>
           <div class="inline-fields-list">
-            ${renderInlineField(o.id, 'raiseAmountPer3Years', '平均每3年涨薪', o.raiseAmountPer3Years, '元/年', '5000')}
+            ${renderInlineField(o.id, 'raiseAmountPer3Years', '每3年年薪涨', o.raiseAmountPer3Years, '元', '5000')}
           </div>
           <div data-card-projection="${o.id}">
             ${buildCardProjectionSummaryMarkup(projection)}
@@ -961,7 +961,7 @@ function renderGrowthProjectionPanel(evaluation) {
     const id = entry.offer.id;
     const hintEl = document.querySelector(`[data-annualized-hint="${id}"]`);
     if (hintEl) {
-      hintEl.textContent = `折合每年 +${formatMoney(entry.projection.annualRaiseAmount)}`;
+      hintEl.textContent = `年均涨 +${formatMoney(entry.projection.annualRaiseAmount)}`;
     }
     const summaryEl = document.querySelector(`[data-card-projection="${id}"]`);
     if (summaryEl) {
